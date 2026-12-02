@@ -229,11 +229,8 @@ mod tests {
         let ids: Vec<&str> = voices.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).filter_map(|line| line.split('\t').next()).collect();
         assert!(ids.len() >= 8);
         for id in ids {
-            match crate::making::preview_of(id) {
-                // The robot's pack is built from the built-in lines when installing.
-                "robot" => assert!(repo.join("voices/jessica/done.pcm").is_file(), "{id}"),
-                preset => assert!(pcm(&std::fs::read(repo.join(format!("characters/{preset}/pack.bin"))).unwrap()).is_some(), "{id}"),
-            }
+            let preset = crate::making::preview_of(id);
+            assert!(pcm(&std::fs::read(repo.join(format!("characters/{preset}/pack.bin"))).unwrap()).is_some(), "{id}");
         }
     }
 

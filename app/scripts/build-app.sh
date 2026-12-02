@@ -90,10 +90,10 @@ iconutil -c icns "${app_dir}/build/AppIcon.iconset" -o "${contents}/Resources/Ap
 cp "${repo_root}/target/release/vibebuddyd" "${contents}/MacOS/vibebuddyd"
 cp "${repo_root}/target/release/vibebuddy-hook" "${contents}/MacOS/vibebuddy-hook"
 
-# Each Character's pack is built by tools/make-character.sh and committed as characters/<id>/pack.bin.
+# Each Character's pack is committed as characters/<id>/pack.bin: tools/make-character.sh builds them, and
+# tools/make-robot-pack.py builds the robot's from the built-in voice's five lines.
 echo "== Character packs"
-# The robot: the built-in voice's five lines as a pack without a look, and its face for the card.
-"${repo_root}/tools/make_voice_pack.py" "${repo_root}/voices/jessica" robot "${contents}/Resources/voices/robot.bin" >/dev/null
+# The robot's face for the card.
 cp "${repo_root}/characters/robot/face.png" "${contents}/Resources/robot-face.png"
 # The decorations' previews for the Character page (ADR-0022), drawn by tools/decoration-previews.sh.
 mkdir -p "${contents}/Resources/decorations"
@@ -101,7 +101,6 @@ cp "${repo_root}"/decorations/*.png "${contents}/Resources/decorations/"
 # The korekore UI's fonts (ADR-0021), registered at launch.
 mkdir -p "${contents}/Resources/fonts"
 cp "${repo_root}"/fonts/korekore/*.ttf "${contents}/Resources/fonts/"
-echo "  robot"
 for pack in "${repo_root}"/characters/*/pack.bin; do
     id="$(basename "$(dirname "${pack}")")"
     cp "${pack}" "${contents}/Resources/voices/${id}.bin"

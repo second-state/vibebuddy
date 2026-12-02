@@ -7,7 +7,7 @@ Each directory is one Character (see [`docs/characters.md`](../docs/characters.m
 | `persona.md` | Who they are and how they talk; the only thing a line writer gets about them |
 | `voice.env` | The TTS engine and voice that speak their lines, and their `LANGUAGE` |
 | `lines.tsv` | Their lines: `occasion<TAB>text`, one per row |
-| `pack.bin` | The built Character pack the App ships, from `tools/make-character.sh <id>` |
+| `pack.bin` | The built Character pack the App ships, from `tools/make-character.sh <id>` (the robot's from `tools/make-robot-pack.py`) |
 | `address/<form>.bin` | The lines with `{address}`, said with each form of address in `addresses.tsv` |
 
 `audio/` is the synthesis cache and is not committed.
