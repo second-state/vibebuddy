@@ -43,7 +43,7 @@ pub const MAX_LINE_BYTES: usize = 4608;
 const LINE_BUFFER_BYTES: usize = MAX_LINE_BYTES + 2;
 /// With no message for longer than this, the link to the Mac counts as lost.
 const LINK_TIMEOUT_MS: u32 = 15000;
-/// How long a company edition's boot logo shows after a power-on (ADR-0026).
+/// How long a company edition's boot logo shows after a power-on, from when the backlight turns on (ADR-0026).
 const LOGO_MS: u32 = 2000;
 /// After task.done, return to idle on our own after this long.
 const DONE_TO_IDLE_MS: u32 = 5000;
@@ -531,10 +531,17 @@ impl Firmware {
             voices
         });
         let display_ok = board.init_display() && {
-            if board.powered_on() && self.edition.and_then(|edition| edition.logo()).is_some_and(|logo| Self::draw_logo(board, logo)) {
+            let logo = board.powered_on() && self.edition.and_then(|edition| edition.logo()).is_some_and(|logo| Self::draw_logo(board, logo));
+            if logo {
+                // Keeps start from drawing over the logo.
                 self.display.hold_splash(now.wrapping_add(LOGO_MS));
             }
-            self.display.start(board, &scene!(self, now)).is_ok()
+            let started = self.display.start(board, &scene!(self, now)).is_ok();
+            if logo {
+                // start turned on the backlight: the logo shows its full time from now.
+                self.display.hold_splash(board.now_ms().wrapping_add(LOGO_MS));
+            }
+            started
         };
         if display_ok {
             self.display.set_screens(board, &scene!(self, now), screens);
