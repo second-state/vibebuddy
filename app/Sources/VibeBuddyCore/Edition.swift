@@ -22,6 +22,11 @@ public struct EditionCard: Codable, Equatable {
     /// The look's bytes; nil when there is none or it isn't base64.
     public var lookData: Data? { look.flatMap { Data(base64Encoded: $0) } }
 
+    /// Whether the robot's card shows next to this one. A company Character without a look is drawn as the robot, so
+    /// two robot cards would sit side by side: its card stands in for the robot's, which shows only while the box
+    /// wears the robot.
+    public func showsRobot(wearingRobot: Bool) -> Bool { look != nil || wearingRobot }
+
     /// The edition whose card to ask the daemon for now: the connected box's, when no card of it is kept and none is
     /// being asked for. Nil otherwise.
     public static func toAsk(device: DeviceState?, kept: EditionCard?, asking: String?) -> String? {

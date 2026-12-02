@@ -101,20 +101,29 @@ impl crate::App {
         let current = self.status.as_ref().and_then(|status| status.device.voice.clone());
         let wears_robot = matches!(current.as_deref(), Some(ROBOT | BUILTIN));
         let robot_in_use = wears_robot && self.characters.robot_lender.is_none();
-        // A box of a company edition (ADR-0026) has the company Character first, then the robot, then Kore.
+        // A box of a company edition (ADR-0026) has the company Character first, then the robot, then Kore. A company
+        // Character drawn as the robot takes the robot's place.
         let mut cards: Vec<Element<'_, Message>> = self.edition_card().into_iter().collect();
         let edition = !cards.is_empty();
         if !edition {
             cards.push(self.kore_card());
         }
-        cards.push(self.character_card(
-            "VibeBuddy".to_owned(),
-            tr("The original robot", &[]),
-            self.robot_face.clone(),
-            robot_in_use,
-            Some(ROBOT),
-            Message::UseRobot,
-        ));
+        let device = self.status.as_ref().map(|status| &status.device);
+        let robot_shown = self
+            .edition
+            .as_ref()
+            .filter(|(card, _)| edition::shown(device, card))
+            .is_none_or(|(card, _)| edition::shows_robot(card, wears_robot));
+        if robot_shown {
+            cards.push(self.character_card(
+                "VibeBuddy".to_owned(),
+                tr("The original robot", &[]),
+                self.robot_face.clone(),
+                robot_in_use,
+                Some(ROBOT),
+                Message::UseRobot,
+            ));
+        }
         if edition {
             cards.push(self.kore_card());
         }

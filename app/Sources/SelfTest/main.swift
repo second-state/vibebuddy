@@ -621,6 +621,9 @@ do {
     gone.connected = false
     check(EditionCard.toAsk(device: gone, kept: nil, asking: nil) == nil, "no box: nothing asked")
     check(EditionCard.shown(card, device: luna) == card, "the edition box shows its card")
+    check(card.showsRobot(wearingRobot: false), "a company Character with a look: the robot's card shows too")
+    check(!bare.showsRobot(wearingRobot: false), "one drawn as the robot takes the robot card's place")
+    check(bare.showsRobot(wearingRobot: true), "unless the box wears the robot")
     check(EditionCard.shown(card, device: ordinary) == nil && EditionCard.shown(card, device: gone) == nil, "an ordinary box or no box shows none")
     let look = (try? Data(contentsOf: URL(fileURLWithPath: "characters/luna/pack.bin"))).flatMap(VoicePack.init(data:))?.look
     let shipped = EditionCard(id: "luna", name: "Test Co", summary: "", look: look?.base64EncodedString())

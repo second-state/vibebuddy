@@ -24,9 +24,12 @@ struct KorekoreCharacterPage: View {
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
                     // A box of a company edition (ADR-0026) has the company Character first, then the robot, then Kore.
+                    // A company Character drawn as the robot takes the robot's place.
                     if let edition = model.edition {
                         editionCard(edition)
-                        robotCard
+                        if edition.showsRobot(wearingRobot: model.wearsRobot) {
+                            robotCard
+                        }
                         koreCard
                     } else {
                         koreCard

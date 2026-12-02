@@ -17,6 +17,13 @@ pub fn shown(device: Option<&Device>, kept: &EditionCard) -> bool {
     device.is_some_and(|device| device.connected && device.edition.as_ref().is_some_and(|edition| edition.id == kept.id))
 }
 
+/// Whether the robot's card shows next to this one. A company Character without a look is drawn as the robot, so two
+/// robot cards would sit side by side: its card stands in for the robot's, which shows only while the box wears the
+/// robot.
+pub fn shows_robot(card: &EditionCard, wearing_robot: bool) -> bool {
+    card.look.is_some() || wearing_robot
+}
+
 /// The look's bytes; None when there is none or it isn't base64.
 pub fn look(card: &EditionCard) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(card.look.as_deref()?).ok()
@@ -51,6 +58,13 @@ mod tests {
         assert!(!shown(Some(&device(None)), &card(None)));
         assert!(!shown(Some(&device(Some("acme"))), &card(None)));
         assert!(!shown(None, &card(None)));
+    }
+
+    #[test]
+    fn a_company_character_drawn_as_the_robot_takes_the_robots_place() {
+        assert!(shows_robot(&card(Some("AQID")), false));
+        assert!(!shows_robot(&card(None), false));
+        assert!(shows_robot(&card(None), true), "unless the box wears the robot");
     }
 
     #[test]
