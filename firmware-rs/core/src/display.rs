@@ -1372,8 +1372,9 @@ impl Display {
         }
     }
 
-    /// The frame holds a boot logo that has been presented: draw nothing over it until `until`, or until news
-    /// (a task's state, a mode, a panel) ends it. The box still takes every message meanwhile.
+    /// The frame holds a boot logo that has been presented: draw nothing over it until `until`, or until a panel
+    /// opens. The box still takes every message meanwhile, and a task's state or a mode that comes in shows when
+    /// the logo ends.
     pub fn hold_splash(&mut self, until: u32) {
         self.splash_until = Some(until);
     }
@@ -1462,7 +1463,6 @@ impl Display {
         tasks: &[TaskInput],
         total: usize,
     ) -> Result<(), ()> {
-        self.splash_until = None;
         self.update_tasks(screen, scene, state, title, tasks, total)
     }
 
@@ -1616,7 +1616,6 @@ impl Display {
         if self.mode == mode {
             return;
         }
-        self.splash_until = None;
         self.mode = mode;
         self.animation_frame = 0;
         // Switching away from the pomodoro screen means it was seen: the alarm can stop.

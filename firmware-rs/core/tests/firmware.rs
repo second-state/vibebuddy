@@ -135,6 +135,8 @@ struct FakeBoard {
     /// This boot came from power being switched on; and the first frame the box presented.
     powered_on: bool,
     first_frame: Option<Vec<u8>>,
+    /// How long the clock moves on while the backlight turns on.
+    backlight_ms: u32,
 }
 
 impl FakeBoard {
@@ -174,6 +176,7 @@ impl FakeBoard {
             finger: None,
             powered_on: false,
             first_frame: None,
+            backlight_ms: 0,
         }
     }
 
@@ -199,6 +202,7 @@ impl Screen for FakeBoard {
         Ok(())
     }
     fn set_backlight(&mut self, on: bool) -> Result<(), ()> {
+        self.advance(self.backlight_ms);
         self.backlight = on;
         Ok(())
     }
@@ -1093,8 +1097,14 @@ fn edition_flash_with_logo(logo: &[u8]) -> MemoryFlash {
 }
 
 fn powered_on(flash: MemoryFlash, on: bool) -> (Firmware, FakeBoard, Vec<String>) {
+    powered_on_with_backlight(flash, on, 0)
+}
+
+/// As [`powered_on`], on a board whose backlight takes `backlight_ms` to turn on.
+fn powered_on_with_backlight(flash: MemoryFlash, on: bool, backlight_ms: u32) -> (Firmware, FakeBoard, Vec<String>) {
     let mut board = FakeBoard::new(flash);
     board.powered_on = on;
+    board.backlight_ms = backlight_ms;
     let mut firmware = Firmware::new(7, board.now_ms(), b"abc1234 2026-09-26 10:00", "1.2.3");
     firmware.boot(&mut board);
     let lines = board.take_lines();
@@ -1116,6 +1126,18 @@ fn after_a_power_on_the_boot_logo_shows_for_two_seconds() {
 }
 
 #[test]
+fn the_two_seconds_count_from_when_the_backlight_turns_on() {
+    let (mut firmware, mut board, _) = powered_on_with_backlight(edition_flash_with_logo(&logo()), true, 300);
+    board.backlight_ms = 0;
+    board.advance(1900);
+    firmware.poll(&mut board);
+    assert!(board.frame == logo_frame(), "2.2 s after boot but 1.9 s after the backlight: still the logo");
+    board.advance(100);
+    firmware.poll(&mut board);
+    assert!(board.frame != logo_frame(), "then the usual screen");
+}
+
+#[test]
 fn without_a_logo_or_a_power_on_the_first_frame_is_as_before() {
     let first = |flash, on| powered_on(flash, on).1.first_frame.expect("a frame");
     let usual = first(edition_flash(), false);
@@ -1129,13 +1151,23 @@ fn without_a_logo_or_a_power_on_the_first_frame_is_as_before() {
 }
 
 #[test]
-fn the_box_answers_while_the_logo_shows_and_needs_input_ends_it() {
+fn the_box_answers_while_the_logo_shows_and_news_waits_for_it() {
     let (mut firmware, mut board, _) = powered_on(edition_flash_with_logo(&logo()), true);
     let lines = send(&mut firmware, &mut board, r#"{"version":1,"event":"device.hello"}"#);
     assert!(lines.contains(&"EDITION sample".to_owned()), "{lines:?}");
     assert!(board.frame == logo_frame(), "hello doesn't end the logo");
     send(&mut firmware, &mut board, INPUT);
-    assert!(board.frame != logo_frame(), "needs input ends the logo at once");
+    assert!(board.frame == logo_frame(), "needs input doesn't end the logo");
+    board.advance(2000);
+    firmware.poll(&mut board);
+    assert!(board.frame != logo_frame(), "then the screen shows what came in");
+}
+
+#[test]
+fn opening_the_menu_ends_the_logo() {
+    let (mut firmware, mut board, _) = powered_on(edition_flash_with_logo(&logo()), true);
+    press(&mut firmware, &mut board, Key::K1, 1100);
+    assert!(board.frame != logo_frame(), "the menu shows at once");
 }
 
 #[test]
