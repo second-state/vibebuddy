@@ -27,6 +27,16 @@ class RobotPack(unittest.TestCase):
         self.assertEqual(pack[16:21], b"robot")
         self.assertEqual(int.from_bytes(pack[54:56], "little"), 5)
 
+    def test_each_line_lasts_as_long_as_the_built_in_one(self) -> None:
+        # The built-in lines are 24 kHz stereo; read as 16 kHz mono they would play three times too slow.
+        pack = make_robot_pack.PACK.read_bytes()
+        for slot, path in enumerate(sorted(make_robot_pack.VOICE.glob("*.pcm"))):
+            occasion = make_robot_pack.character_pack.OCCASIONS.index(path.stem)
+            first = int.from_bytes(pack[56 + occasion * 4 : 58 + occasion * 4], "little")
+            samples = int.from_bytes(pack[132 + first * 8 : 136 + first * 8], "little")
+            seconds = path.stat().st_size / 4 / make_robot_pack.SOURCE_RATE
+            self.assertAlmostEqual(samples / 16000, seconds, delta=0.01, msg=path.stem)
+
 
 if __name__ == "__main__":
     unittest.main()
