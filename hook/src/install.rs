@@ -1,6 +1,6 @@
 //! `vibebuddy-hook install` / `uninstall`: where there is no app (Linux), the hook registers itself in the
-//! user-level config of Claude Code and Codex, and writes or deletes the file it owns for OpenCode, Copilot and Pi
-//! (`cli_agents`). Same rules as the app's `HookConfig.swift`: only VibeBuddy's own
+//! user-level config of Claude Code and Codex, writes or deletes the file it owns for OpenCode, Copilot and Pi, and
+//! the key it owns in Antigravity's hooks file (`cli_agents`). Same rules as the app's `HookConfig.swift`: only VibeBuddy's own
 //! entries are added or removed, a `.bak` is kept, and the new file is swapped in whole.
 //!
 //! An install that changes nothing leaves the file untouched: Codex keys its trust to a hash of each hook, so
@@ -209,21 +209,23 @@ fn calls(group: &Value) -> impl Iterator<Item = Call> {
     group.get("hooks").and_then(Value::as_array).into_iter().flatten().filter_map(Call::of)
 }
 
-/// One agent VibeBuddy connects to: entries merged into a config the agent shares with the user, or a whole file
-/// of VibeBuddy's own. In the Mac app's order.
+/// One agent VibeBuddy connects to: entries merged into a config the agent shares with the user, a whole file
+/// of VibeBuddy's own, or one key of VibeBuddy's own in a shared file. In the Mac app's order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target {
     Merged(Agent),
     Owned(cli_agents::Agent),
+    Keyed(cli_agents::Agent),
 }
 
 impl Target {
-    const ALL: [Target; 5] = [
+    const ALL: [Target; 6] = [
         Target::Merged(Agent::Codex),
         Target::Merged(Agent::Claude),
         Target::Owned(cli_agents::Agent::OpenCode),
         Target::Owned(cli_agents::Agent::Copilot),
         Target::Owned(cli_agents::Agent::Pi),
+        Target::Keyed(cli_agents::Agent::Antigravity),
     ];
 
     fn from_argument(argument: &str) -> Option<Self> {
@@ -233,29 +235,29 @@ impl Target {
     fn argument(self) -> &'static str {
         match self {
             Target::Merged(agent) => agent.argument(),
-            Target::Owned(agent) => agent.argument(),
+            Target::Owned(agent) | Target::Keyed(agent) => agent.argument(),
         }
     }
 
     fn display_name(self) -> &'static str {
         match self {
             Target::Merged(agent) => agent.display_name(),
-            Target::Owned(agent) => agent.display_name(),
+            Target::Owned(agent) | Target::Keyed(agent) => agent.display_name(),
         }
     }
 
-    /// Exists once the agent has run on this machine.
-    fn dir(self, home: &Path) -> PathBuf {
+    /// Whether the agent has run on this machine.
+    fn is_present(self, home: &Path) -> bool {
         match self {
-            Target::Merged(agent) => home.join(agent.dir()),
-            Target::Owned(agent) => agent.dir(home),
+            Target::Merged(agent) => home.join(agent.dir()).is_dir(),
+            Target::Owned(agent) | Target::Keyed(agent) => agent.is_present(home),
         }
     }
 
     fn path(self, home: &Path) -> PathBuf {
         match self {
             Target::Merged(agent) => home.join(agent.dir()).join(agent.config_file()),
-            Target::Owned(agent) => agent.file(home),
+            Target::Owned(agent) | Target::Keyed(agent) => agent.file(home),
         }
     }
 }
@@ -291,6 +293,21 @@ fn plan(target: Target, home: &Path, binary: &str, installing: bool) -> Result<C
             let lines = describe_owned_file(before.as_deref(), after.as_deref());
             (Contents::Owned(after), lines)
         }
+        Target::Keyed(agent) => {
+            let key = agent.owned_key().unwrap_or(cli_agents::ANTIGRAVITY_KEY);
+            let before = read(&path)?;
+            let mut after = before.clone();
+            if installing {
+                after.insert(key.to_owned(), owned_value(agent, binary));
+            } else {
+                after.remove(key);
+            }
+            let shown = |root: &Map<String, Value>| {
+                root.get(key).map(|value| serde_json::to_string_pretty(&json!({ key: value })).unwrap_or_default())
+            };
+            let lines = describe_owned_file(shown(&before).as_deref(), shown(&after).as_deref());
+            (Contents::Merged(after), lines)
+        }
     };
     Ok(Change { target, path, after, lines })
 }
@@ -299,7 +316,11 @@ fn apply(change: &Change, home: &Path) -> Result<(), String> {
     let path = &change.path;
     let fail = |error: std::io::Error| format!("cannot write {}: {error}", path.display());
     match &change.after {
-        Contents::Merged(root) => write(path, root),
+        Contents::Merged(root) => {
+            // Antigravity's config directory may not be there yet.
+            std::fs::create_dir_all(path.parent().unwrap_or(home)).map_err(fail)?;
+            write(path, root)
+        }
         Contents::Owned(Some(text)) => {
             std::fs::create_dir_all(path.parent().unwrap_or(home)).map_err(fail)?;
             std::fs::write(path, text).map_err(fail)
@@ -328,7 +349,16 @@ fn is_installed(target: Target, home: &Path, binary: &str) -> bool {
             let quoted = Value::String(binary.to_owned()).to_string();
             std::fs::read_to_string(&path).is_ok_and(|text| text.contains(&quoted))
         }
+        // The key holds exactly what this binary writes: an older hook's is repaired.
+        Target::Keyed(agent) => read(&path).is_ok_and(|root| {
+            root.get(agent.owned_key().unwrap_or(cli_agents::ANTIGRAVITY_KEY)) == Some(&owned_value(agent, binary))
+        }),
     }
+}
+
+/// The value of the key VibeBuddy owns, as `agent-file` prints it.
+fn owned_value(agent: cli_agents::Agent, binary: &str) -> Value {
+    serde_json::from_str(&agent.file_contents(binary)).unwrap_or(Value::Null)
 }
 
 fn describe_change(before: &Map<String, Value>, after: &Map<String, Value>) -> Vec<String> {
@@ -379,15 +409,15 @@ pub fn run(installing: bool, only: Option<&str>) -> Result<(), String> {
     let (home, binary) = (home()?, binary()?);
     let targets: Vec<Target> = match only {
         Some(argument) => vec![Target::from_argument(argument).ok_or_else(|| format!("unknown agent {argument}"))?],
-        None => Target::ALL.into_iter().filter(|target| target.dir(&home).is_dir()).collect(),
+        None => Target::ALL.into_iter().filter(|target| target.is_present(&home)).collect(),
     };
     if targets.is_empty() {
         println!(
-            "None of Claude Code, Codex, OpenCode, GitHub Copilot CLI or Pi has run here yet. Run one once, then run this again."
+            "None of Claude Code, Codex, OpenCode, GitHub Copilot CLI, Pi or Antigravity has run here yet. Run one once, then run this again."
         );
     }
     for target in targets {
-        if !target.dir(&home).is_dir() {
+        if !target.is_present(&home) {
             return Err(format!("{} wasn't found on this computer", target.display_name()));
         }
         let change = plan(target, &home, &binary, installing)?;
@@ -398,11 +428,10 @@ pub fn run(installing: bool, only: Option<&str>) -> Result<(), String> {
         apply(&change, &home)?;
         let name = target.display_name();
         match (&change.after, target) {
-            (Contents::Merged(_), Target::Merged(agent)) => println!(
-                "{name}: updated {} (the old version is in {}.bak)",
-                change.path.display(),
-                agent.config_file()
-            ),
+            (Contents::Merged(_), Target::Merged(_) | Target::Keyed(_)) => {
+                let file = change.path.file_name().unwrap_or_default().to_string_lossy();
+                println!("{name}: updated {} (the old version is in {file}.bak)", change.path.display())
+            }
             (Contents::Owned(Some(_)), _) => println!("{name}: wrote {}", change.path.display()),
             _ => println!("{name}: removed {}", change.path.display()),
         }
@@ -429,7 +458,7 @@ pub fn status() -> Result<String, String> {
             json!({
                 "agent": target.argument(),
                 "name": target.display_name(),
-                "present": target.dir(&home).is_dir(),
+                "present": target.is_present(&home),
                 "installed": is_installed(target, &home, &binary),
                 "config": path,
                 "modified": modified,
@@ -730,6 +759,28 @@ mod tests {
             assert!(is_installed(target, &home, binary), "{}", target.argument());
             assert!(!is_installed(target, &home, r"C:\elsewhere\vibebuddy-hook.exe"));
         }
+        let _ = std::fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn antigravity_gets_a_key_of_its_own_and_the_rest_stays() {
+        let home = std::env::temp_dir().join(format!("vibebuddy-hook-keyed-{}", std::process::id()));
+        let target = Target::Keyed(cli_agents::Agent::Antigravity);
+        let path = target.path(&home);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"my-linter": {"PostToolUse": [{"matcher": "run_command", "hooks": [{"command": "lint"}]}]}}"#).unwrap();
+        assert!(!is_installed(target, &home, BINARY));
+        let change = plan(target, &home, BINARY, true).unwrap();
+        assert_eq!(change.lines.first().map(String::as_str), Some("+ {"));
+        apply(&change, &home).unwrap();
+        assert!(is_installed(target, &home, BINARY));
+        assert!(!is_installed(target, &home, "/elsewhere/vibebuddy-hook"));
+        assert!(plan(target, &home, BINARY, true).unwrap().lines.is_empty());
+        let root = read(&path).unwrap();
+        assert!(root.contains_key("my-linter") && root.contains_key(cli_agents::ANTIGRAVITY_KEY));
+        apply(&plan(target, &home, BINARY, false).unwrap(), &home).unwrap();
+        let root = read(&path).unwrap();
+        assert!(root.contains_key("my-linter") && !root.contains_key(cli_agents::ANTIGRAVITY_KEY));
         let _ = std::fs::remove_dir_all(home);
     }
 

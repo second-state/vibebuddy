@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-VibeBuddy is a desk pet for your AI coding agents. It lives in a small ESP32-S3 box next to your keyboard and keeps an eye on Codex, Claude Code, OpenCode, GitHub Copilot CLI, Pi and your GitHub Actions runs, so you don't have to. When an agent needs you, finishes, or fails, the buddy tells you with an animation, a task card and a short spoken line.
+VibeBuddy is a desk pet for your AI coding agents. It lives in a small ESP32-S3 box next to your keyboard and keeps an eye on Codex, Claude Code, OpenCode, GitHub Copilot CLI, Pi, Antigravity and your GitHub Actions runs, so you don't have to. When an agent needs you, finishes, or fails, the buddy tells you with an animation, a task card and a short spoken line.
 
 The buddy is an original character. Codex was the first agent it supported, but the device protocol isn't tied to any one client: any local program or script can send it events.
 
@@ -28,7 +28,7 @@ Screen captures from a real box running the Rust firmware. Status scenes use exa
 
 ## What it does
 
-- **Watches your agents.** Codex, Claude Code and GitHub Actions all feed the same stack of up to three task cards, newest on top. Each card shows which agent it is (`CX:` Codex, `CC:` Claude Code, `OC:` OpenCode, `CP:` GitHub Copilot CLI, `PI:` Pi, `CI:` GitHub Actions), the session's name and the project, and how long it has been in its current state.
+- **Watches your agents.** Codex, Claude Code and GitHub Actions all feed the same stack of up to three task cards, newest on top. Each card shows which agent it is (`CX:` Codex, `CC:` Claude Code, `OC:` OpenCode, `CP:` GitHub Copilot CLI, `PI:` Pi, `AG:` Antigravity, `CI:` GitHub Actions), the session's name and the project, and how long it has been in its current state.
 - **Speaks up only when it matters.** The buddy shows idle, working, needs input, done, failed and disconnected. It says one short line when an agent needs your input, finishes or fails, and stays quiet while agents work.
 - **Keeps today's stats.** When nothing is going on it cycles through what got done today and now and then does a little something.
 
@@ -56,7 +56,7 @@ Pomodoro runs entirely on the box: its timer and today's tally keep going withou
 2. Plug the box into the Mac.
 3. Open VibeBuddy. First-run setup walks you through:
    - finding the box (it blinks so you know it's the right one), and updating its firmware if a newer one is out;
-   - connecting your agents: Codex, Claude Code, OpenCode, GitHub Copilot CLI and Pi (you see the exact change to their hook config before it's written);
+   - connecting your agents: Codex, Claude Code, OpenCode, GitHub Copilot CLI, Pi and Antigravity (you see the exact change to their hook config before it's written);
    - picking a character and writing it to the box (the default robot comes first);
    - putting the box on Wi-Fi, so this Mac reaches it without the cable;
    - launching at login.
@@ -127,6 +127,7 @@ The hook is a Rust binary in [`hook/`](hook/) (`vibebuddy-hook codex` / `vibebud
 - OpenCode: a plugin of VibeBuddy's own at `~/.config/opencode/plugins/vibebuddy.js`, which hands each event to the hook.
 - GitHub Copilot CLI: a hooks file of VibeBuddy's own at `~/.copilot/hooks/vibebuddy.json`. Copilot passes no reply at the end of a turn, so a question left at the end is announced as done.
 - Pi (1.1.0 or later): an extension of VibeBuddy's own at `~/.pi/agent/extensions/vibebuddy.js`, which hands each event to the hook. A dialog an extension opens mid-run counts as waiting on you.
+- Antigravity (the app and the `agy` CLI): a `vibebuddy` entry of VibeBuddy's own in `~/.gemini/config/hooks.json`; your other entries stay. Like Copilot, a question left at the end of a turn is announced as done. Antigravity's hooks say nothing when a turn waits on your approval or you cancel it: VibeBuddy reads both from the CLI's log, but the app's turns stay working while they wait, and a canceled app turn stays working until it expires. There is no link back to a conversation, so K2 brings the app or the CLI's terminal forward. The Antigravity IDE reads the same hooks file, so its turns show too, but it isn't tested.
 
 OpenCode's, Copilot's and Pi's files belong to VibeBuddy alone: connecting writes the whole file and removing deletes it, without touching your own config.
 

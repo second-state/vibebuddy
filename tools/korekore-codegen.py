@@ -133,7 +133,7 @@ def sprite(name, rows, palette):
 
 # The agents' marks as the robot screens' task cards draw them (firmware-rs/core/src/agent_icon/pixels.rs, from
 # tools/make-agent-icons.py): the design's 12 × 12 tiles didn't say whose agent it was at a glance, these do.
-VENDOR_ICONS = {"CLAUDE": "icon-cc", "CODEX": "icon-cx", "OPENCODE": "icon-oc", "COPILOT": "icon-gh", "PI": "icon-pi", "CI": "icon-ci"}
+VENDOR_ICONS = {"CLAUDE": "icon-cc", "CODEX": "icon-cx", "OPENCODE": "icon-oc", "COPILOT": "icon-gh", "PI": "icon-pi", "ANTIGRAVITY": "icon-ag", "CI": "icon-ci"}
 
 
 def vendor_icons():

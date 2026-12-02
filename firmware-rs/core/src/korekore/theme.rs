@@ -73,5 +73,7 @@ pub const AGENT_OC: u16 = 0x8F18;
 pub const AGENT_GH: u16 = 0xAEDF;
 /// #FFC59E. Pi tile.
 pub const AGENT_PI: u16 = 0xFE33;
+/// #C9B8FF. Antigravity tile.
+pub const AGENT_AG: u16 = 0xCDDF;
 /// #FFE58A. Your own events (POST /v1/events) tile; Conversation nav tile.
 pub const AGENT_API: u16 = 0xFF31;

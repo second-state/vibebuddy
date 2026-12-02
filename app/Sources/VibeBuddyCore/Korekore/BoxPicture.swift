@@ -74,6 +74,7 @@ public struct BoxPicture: Equatable {
         case "opencode": "oc"
         case "copilot": "gh"
         case "pi": "pi"
+        case "antigravity": "ag"
         default: "api"
         }
     }

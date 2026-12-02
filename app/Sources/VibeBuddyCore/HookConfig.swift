@@ -4,20 +4,24 @@ import Foundation
 /// Claude Code's user-level settings.json and Codex's hooks.json share one shape:
 /// `hooks.<event>: [ { hooks: [ { type: "command", command, timeout } ] } ]`.
 public enum HookAgent: String, CaseIterable {
-    case codex, claude, opencode, copilot, pi
+    case codex, claude, opencode, copilot, pi, antigravity
 
-    /// The events merged into a shared config; empty for agents whose whole file VibeBuddy owns.
+    /// The events merged into a shared config; empty for agents that get a file or a key of VibeBuddy's own.
     public var events: [String] {
         switch self {
         case .codex: return ["UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"]
         case .claude: return ["UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "SessionEnd"]
-        case .opencode, .copilot, .pi: return []
+        case .opencode, .copilot, .pi, .antigravity: return []
         }
     }
 
+    /// Antigravity reads one hooks file for everything, but each hook in it is a top-level key: VibeBuddy owns the
+    /// `vibebuddy` key there. Connecting sets it, removing deletes it; the hook binary makes its value.
+    public var ownedKey: String? { self == .antigravity ? "vibebuddy" : nil }
+
     /// OpenCode, Copilot and Pi get a file of VibeBuddy's own in their config directory, instead of entries merged
     /// into the user's: connecting writes it, removing deletes it. The hook binary makes its contents.
-    public var ownsFile: Bool { events.isEmpty }
+    public var ownsFile: Bool { events.isEmpty && ownedKey == nil }
 
     public var displayName: String {
         switch self {
@@ -26,6 +30,7 @@ public enum HookAgent: String, CaseIterable {
         case .opencode: return "OpenCode"
         case .copilot: return "GitHub Copilot CLI"
         case .pi: return "Pi"
+        case .antigravity: return "Antigravity"
         }
     }
 }
@@ -50,6 +55,24 @@ public enum HookConfig {
         let removed = (before ?? "").split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.isEmpty }.map { "- \($0)" }
         let added = (after ?? "").split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.isEmpty }.map { "+ \($0)" }
         return removed + added
+    }
+
+    /// VibeBuddy's key in a shared file, set to `value` or removed (nil); everything else stays.
+    public static func settingKey(_ key: String, in root: [String: Any], to value: Any?) -> [String: Any] {
+        var root = root
+        root[key] = value
+        return root
+    }
+
+    /// The change shown before setting or removing VibeBuddy's key: the key with its value, added or removed.
+    public static func describeOwnedKey(_ key: String, from before: [String: Any], to after: [String: Any]) -> [String] {
+        func shown(_ root: [String: Any]) -> String? {
+            guard let value = root[key],
+                  let data = try? JSONSerialization.data(withJSONObject: [key: value], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+        return describeOwnedFile(from: shown(before), to: shown(after))
     }
 
     public static func codexTrustHint(configModifiedAt: Date?, lastEvent: Date?) -> CodexTrustHint {

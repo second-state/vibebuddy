@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-VibeBuddy 是给 AI 编程 Agent 配的桌面宠物。它住在键盘旁一个小小的 ESP32-S3 盒子里，替你盯着 Codex、Claude Code、OpenCode、GitHub Copilot CLI、Pi 和 GitHub Actions：Agent 需要你、做完了或者失败了，氛围小助手会用动画、任务卡片和一句短语音告诉你。
+VibeBuddy 是给 AI 编程 Agent 配的桌面宠物。它住在键盘旁一个小小的 ESP32-S3 盒子里，替你盯着 Codex、Claude Code、OpenCode、GitHub Copilot CLI、Pi、Antigravity 和 GitHub Actions：Agent 需要你、做完了或者失败了，氛围小助手会用动画、任务卡片和一句短语音告诉你。
 
 氛围小助手是原创角色。Codex 是第一个接入的 Agent，但设备协议不绑定某个客户端，本机任何程序或脚本都能给它发事件。
 
@@ -28,7 +28,7 @@ VibeBuddy 是给 AI 编程 Agent 配的桌面宠物。它住在键盘旁一个�
 
 ## 它做什么
 
-- **盯着你的 Agent。** Codex、Claude Code 与 GitHub Actions 共用同一个任务卡栈，最多 3 张，最新在最上。每张卡标明是哪个 Agent（Codex 为 `CX:`，Claude Code 为 `CC:`，OpenCode 为 `OC:`，GitHub Copilot CLI 为 `CP:`，Pi 为 `PI:`，GitHub Actions 为 `CI:`）、会话名和项目，以及它在当前状态里待了多久。
+- **盯着你的 Agent。** Codex、Claude Code 与 GitHub Actions 共用同一个任务卡栈，最多 3 张，最新在最上。每张卡标明是哪个 Agent（Codex 为 `CX:`，Claude Code 为 `CC:`，OpenCode 为 `OC:`，GitHub Copilot CLI 为 `CP:`，Pi 为 `PI:`，Antigravity 为 `AG:`，GitHub Actions 为 `CI:`）、会话名和项目，以及它在当前状态里待了多久。
 - **有事才开口。** 氛围小助手有空闲、工作中、需要确认、完成、失败和失联几种状态。需要确认、完成和失败各播报一次短语音，工作中保持安静。
 - **记着当日战绩。** 没事的时候轮播今天干了多少，偶尔做个小动作。
 
@@ -56,7 +56,7 @@ VibeBuddy 是给 AI 编程 Agent 配的桌面宠物。它住在键盘旁一个�
 2. 把盒子插上 Mac。
 3. 打开 VibeBuddy，首次启动的引导会带你：
    - 找到盒子（它会眨眼，确认是这一台），有新固件的话顺手升级；
-   - 接入 Agent：Codex、Claude Code、OpenCode、GitHub Copilot CLI 和 Pi（写 Hook 配置前先展示改动）；
+   - 接入 Agent：Codex、Claude Code、OpenCode、GitHub Copilot CLI、Pi 和 Antigravity（写 Hook 配置前先展示改动）；
    - 挑一个角色写进盒子（默认的机器人排在第一个）；
    - 让盒子连上 Wi-Fi，这样不插线也能连到它；
    - 设置登录时启动。
@@ -127,6 +127,7 @@ Hook 是一个 Rust 二进制 [`hook/`](hook/)（`vibebuddy-hook codex` / `vibeb
 - OpenCode：VibeBuddy 自己的插件 `~/.config/opencode/plugins/vibebuddy.js`，把每个事件交给 hook。
 - GitHub Copilot CLI：VibeBuddy 自己的 hooks 文件 `~/.copilot/hooks/vibebuddy.json`。Copilot 在一轮结束时不给出回复内容，所以结尾留了问题的一轮也会播报为完成。
 - Pi（1.1.0 及以上）：VibeBuddy 自己的扩展 `~/.pi/agent/extensions/vibebuddy.js`，把每个事件交给 hook。运行中扩展弹出的对话框算作在等你。
+- Antigravity（App 和 `agy` CLI）：`~/.gemini/config/hooks.json` 里 VibeBuddy 自己的 `vibebuddy` 一项，你的其他项不动。和 Copilot 一样，结尾留了问题的一轮会播报为完成。一轮等你批准或被你取消时，Antigravity 的 hook 不发事件：VibeBuddy 从 CLI 的日志里读出这两件事；App 的一轮等批准时仍显示进行中，被取消后也一直显示进行中，直到过期。Antigravity 没有回到某个会话的链接，所以 K2 只把 App 或 CLI 所在的终端调到前面。Antigravity IDE 读同一份 hooks 文件，它的任务也会显示，但没有测试过。
 
 OpenCode、Copilot 和 Pi 的这几个文件只属于 VibeBuddy：接入时整份写入，移除时直接删除，不动你自己的配置。
 

@@ -62,7 +62,7 @@ On the box the screen is RGB565: convert with `((r >> 3) << 11) | ((g >> 2) << 5
 
 - **Kore** is the default Character: the box itself, cream shell, screen for a face, the three keys as coloured buttons on its head. Expressions `normal`, `working`, `input`, `happy`, `sad`, `sleep`; only the face changes; the firmware keeps doing the motion (breathe, sway, hop, sink, Z). The robot stays selectable.
 - **Characters** share one chibi body (big head, ink outline, two-pixel eyes with a highlight, blush). The drafts fix the style; production looks keep the existing look spec (48 × 64, 16 colours, four frames) and pack format.
-- **Agent tiles**: original glyphs, not vendor logos (Claude Code = chat bubble, Codex = code window, GitHub Actions = gear, OpenCode = brackets, Copilot CLI = plane, Pi = π, own events = bolt). 24 px (2×) on the box and in tickets, 36 px (3×) in agent rows.
+- **Agent tiles**: original glyphs, not vendor logos (Claude Code = chat bubble, Codex = code window, GitHub Actions = gear, OpenCode = brackets, Copilot CLI = plane, Pi = π, Antigravity = arch, own events = bolt). 24 px (2×) on the box and in tickets, 36 px (3×) in agent rows.
 
 ## Screens
 

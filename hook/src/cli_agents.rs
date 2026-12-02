@@ -1,10 +1,12 @@
-//! Agents with no desktop app of their own to jump back into: OpenCode, GitHub Copilot CLI and Pi. Each speaks its own
-//! events; the hook turns them into five that mean the same for every such agent (`working`, `needs_input`,
+//! Agents with no session link to jump back into: OpenCode, GitHub Copilot CLI, Pi and Antigravity. Each speaks its
+//! own events; the hook turns them into five that mean the same for every such agent (`working`, `needs_input`,
 //! `done`, `stopped`, `session_end`), so the daemon needs one adapter for all of them, not one per agent.
 //!
 //! No config is merged into the user's own: VibeBuddy owns a whole file in each agent's directory, the
-//! OpenCode plugin, the Copilot hooks file or the Pi extension, so connecting writes it and removing deletes it. Their contents are
-//! made here and nowhere else; the Mac app asks this binary for them (`vibebuddy-hook agent-file`).
+//! OpenCode plugin, the Copilot hooks file or the Pi extension, so connecting writes it and removing deletes it.
+//! Antigravity reads one hooks file for everything, but each hook in it is a top-level key, so VibeBuddy owns the
+//! `vibebuddy` key there instead. Their contents are made here and nowhere else; the Mac app asks this binary for
+//! them (`vibebuddy-hook agent-file`).
 
 use std::path::{Path, PathBuf};
 
@@ -28,22 +30,33 @@ const COPILOT_EVENTS: [(&str, &str); 6] = [
 ];
 /// Copilot's notifications that mean it is waiting on the user; the rest are about background work.
 const COPILOT_WAITING: &str = "permission_prompt|elicitation_dialog";
+/// The key VibeBuddy owns in Antigravity's hooks file: the name of its hook there.
+pub const ANTIGRAVITY_KEY: &str = "vibebuddy";
+/// The Antigravity events subscribed to, and the tool each one is for (tool events only). The hook runs before
+/// `ask_question` only: a tool event's hook must allow the call, and keeping out of every other call leaves them alone.
+const ANTIGRAVITY_EVENTS: [(&str, Option<&str>); 4] =
+    [("PreInvocation", None), ("PreToolUse", Some("ask_question")), ("PostToolUse", Some("*")), ("Stop", None)];
+/// How a run ended without success. Any other end is a finished turn.
+const ANTIGRAVITY_FAILED: [&str; 5] =
+    ["ERROR", "USER_CANCELED", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS", "MAX_TOKEN_BUDGET_EXCEEDED"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     OpenCode,
     Copilot,
     Pi,
+    Antigravity,
 }
 
 impl Agent {
-    pub const ALL: [Agent; 3] = [Agent::OpenCode, Agent::Copilot, Agent::Pi];
+    pub const ALL: [Agent; 4] = [Agent::OpenCode, Agent::Copilot, Agent::Pi, Agent::Antigravity];
 
     pub fn argument(self) -> &'static str {
         match self {
             Agent::OpenCode => "opencode",
             Agent::Copilot => "copilot",
             Agent::Pi => "pi",
+            Agent::Antigravity => "antigravity",
         }
     }
 
@@ -56,11 +69,11 @@ impl Agent {
             Agent::OpenCode => "OpenCode",
             Agent::Copilot => "GitHub Copilot CLI",
             Agent::Pi => "Pi",
+            Agent::Antigravity => "Antigravity",
         }
     }
 
-    /// The agent's own directory, which exists once it has run here. Copilot honours `COPILOT_HOME`, Pi
-    /// `PI_CODING_AGENT_DIR`.
+    /// The agent's own directory. Copilot honours `COPILOT_HOME`, Pi `PI_CODING_AGENT_DIR`.
     pub fn dir(self, home: &Path) -> PathBuf {
         match self {
             Agent::OpenCode => std::env::var_os("XDG_CONFIG_HOME")
@@ -76,7 +89,24 @@ impl Agent {
                 .map(PathBuf::from)
                 .filter(|dir| dir.is_absolute())
                 .unwrap_or_else(|| home.join(".pi/agent")),
+            // Shared with Gemini CLI, so it alone doesn't mean Antigravity has run here: see `is_present`.
+            Agent::Antigravity => home.join(".gemini"),
         }
+    }
+
+    /// Whether the agent has run here. Antigravity's app, CLI and IDE each keep a directory of their own.
+    pub fn is_present(self, home: &Path) -> bool {
+        match self {
+            Agent::Antigravity => ["antigravity", "antigravity-cli", "antigravity-ide"]
+                .iter()
+                .any(|name| self.dir(home).join(name).is_dir()),
+            _ => self.dir(home).is_dir(),
+        }
+    }
+
+    /// The key VibeBuddy owns in the file, for an agent whose file is shared; None when the whole file is ours.
+    pub fn owned_key(self) -> Option<&'static str> {
+        (self == Agent::Antigravity).then_some(ANTIGRAVITY_KEY)
     }
 
     /// The file VibeBuddy owns in that directory.
@@ -85,15 +115,22 @@ impl Agent {
             Agent::OpenCode => self.dir(home).join("plugins/vibebuddy.js"),
             Agent::Copilot => self.dir(home).join("hooks/vibebuddy.json"),
             Agent::Pi => self.dir(home).join("extensions/vibebuddy.js"),
+            Agent::Antigravity => self.dir(home).join("config/hooks.json"),
         }
     }
 
-    /// What that file holds, pointing at the hook binary at `hook`.
+    /// What VibeBuddy owns there, pointing at the hook binary at `hook`: the whole file, or for Antigravity the
+    /// value of its key, as JSON.
     pub fn file_contents(self, hook: &str) -> String {
         let hook_literal = Value::String(hook.to_owned()).to_string();
         match self {
             Agent::OpenCode => OPENCODE_PLUGIN.replace("__HOOK__", &hook_literal),
             Agent::Pi => PI_EXTENSION.replace("__HOOK__", &hook_literal),
+            Agent::Antigravity => {
+                let mut text = serde_json::to_string_pretty(&antigravity_hook(hook)).unwrap_or_default();
+                text.push('\n');
+                text
+            }
             Agent::Copilot => {
                 let hooks: Map<String, Value> = COPILOT_EVENTS
                     .iter()
@@ -112,6 +149,52 @@ impl Agent {
             }
         }
     }
+}
+
+/// Antigravity's hook definition. Hooks run in a shell; Windows' shells differ on quoting, so a path is quoted only
+/// when it must be there.
+fn antigravity_hook(hook: &str) -> Value {
+    let program = if cfg!(windows) && !hook.contains(' ') { hook.to_owned() } else { format!("\"{hook}\"") };
+    let hooks: Map<String, Value> = ANTIGRAVITY_EVENTS
+        .iter()
+        .map(|(event, tool)| {
+            let handler = json!({ "type": "command", "command": format!("{program} antigravity {event}"), "timeout": 5 });
+            // Tool events group their handlers under a matcher; the others list them directly.
+            let entry = match tool {
+                Some(tool) => json!({ "matcher": tool, "hooks": [handler] }),
+                None => handler,
+            };
+            ((*event).to_owned(), json!([entry]))
+        })
+        .collect();
+    Value::Object(hooks)
+}
+
+/// What the hook answers Antigravity. A tool event's answer decides the call, and an empty one blocks it, so the
+/// hook allows it before anything else can go wrong; `allow` still leaves the user's own approval rules in force.
+pub fn antigravity_answer(event: &str) -> &'static str {
+    if event == "PreToolUse" { r#"{"decision":"allow"}"# } else { "{}" }
+}
+
+/// Antigravity passes no reply at the end of a turn, so, as for Copilot, a question left at the end is announced as
+/// done. A conversation with no project has no working directory.
+pub fn antigravity_payload(event: &str, source: &Value) -> Option<Map<String, Value>> {
+    let normalized = match event {
+        "PreInvocation" | "PostToolUse" => "working",
+        "PreToolUse" if source.pointer("/toolCall/name").and_then(Value::as_str) == Some("ask_question") => "needs_input",
+        // Subagents or a continuation keep the conversation going: not the end of the turn yet.
+        "Stop" if source.get("fullyIdle").and_then(Value::as_bool) != Some(true) => return None,
+        "Stop" => {
+            let reason = source.get("terminationReason").and_then(Value::as_str).unwrap_or_default();
+            if ANTIGRAVITY_FAILED.contains(&reason) { "stopped" } else { "done" }
+        }
+        _ => return None,
+    };
+    let cwd = source
+        .get("cwd")
+        .filter(|cwd| cwd.as_str().is_some_and(|cwd| !cwd.is_empty()))
+        .or_else(|| source.pointer("/workspacePaths/0"));
+    payload(Agent::Antigravity, normalized, source.get("conversationId"), None, cwd, None)
 }
 
 /// The OpenCode plugin and the Pi extension already speak the normalized events; only the fields that may leave
@@ -161,7 +244,7 @@ fn payload(
     if event == "done" && requires_user_input(reply) {
         payload.insert("response_kind".to_owned(), Value::from("input_required"));
     }
-    // These agents have no app of their own, so whatever app they run in is a host.
+    // There is no session link to open, so whatever app the agent runs in is a host: Antigravity's app too.
     surface::write_into(&mut payload, &surface::detect(""));
     Some(payload)
 }
@@ -252,6 +335,74 @@ mod tests {
             assert!(text.contains(r#"const HOOK = "/odd \"path\"/vibebuddy-hook";"#));
             assert!(!text.contains("__HOOK__"));
         }
+    }
+
+    #[test]
+    fn antigravity_events_map_onto_the_shared_ones() {
+        // Fields as Antigravity CLI 1.5.21 and the app 2.37.0 sent them on 2026-12-01.
+        let base = json!({ "conversationId": "85ee3ed6", "cwd": "/work/app", "workspacePaths": ["/work/app"],
+            "lastUserInput": "never forwarded", "transcriptPath": "/never/forwarded" });
+        let with = |extra: Value| {
+            let mut source = base.clone();
+            source.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            source
+        };
+        let event = |name: &str, source: &Value| antigravity_payload(name, source).map(|payload| payload["event"].clone());
+        assert_eq!(event("PreInvocation", &with(json!({ "invocationNum": 0 }))), Some(json!("working")));
+        assert_eq!(event("PostToolUse", &with(json!({ "toolCall": { "name": "run_command" } }))), Some(json!("working")));
+        assert_eq!(event("PreToolUse", &with(json!({ "toolCall": { "name": "ask_question" } }))), Some(json!("needs_input")));
+        assert_eq!(event("PreToolUse", &with(json!({ "toolCall": { "name": "run_command" } }))), None);
+        let stop = |reason: &str, idle: bool| with(json!({ "terminationReason": reason, "fullyIdle": idle }));
+        assert_eq!(event("Stop", &stop("NO_TOOL_CALL", true)), Some(json!("done")));
+        assert_eq!(event("Stop", &stop("USER_CANCELED", true)), Some(json!("stopped")));
+        assert_eq!(event("Stop", &stop("ERROR", true)), Some(json!("stopped")));
+        assert_eq!(event("Stop", &stop("NO_TOOL_CALL", false)), None);
+        assert_eq!(event("SessionStart", &base), None);
+
+        let payload = antigravity_payload("Stop", &stop("NO_TOOL_CALL", true)).expect("payload");
+        assert_eq!(payload["agent"], "antigravity");
+        assert_eq!(payload["session_id"], "85ee3ed6");
+        assert_eq!(payload["cwd"], "/work/app");
+        assert!(!payload.contains_key("lastUserInput") && !payload.contains_key("transcriptPath"));
+    }
+
+    #[test]
+    fn an_antigravity_conversation_without_a_project_has_no_directory() {
+        let source = json!({ "conversationId": "263f33b3", "cwd": "", "workspacePaths": [], "fullyIdle": true });
+        let payload = antigravity_payload("Stop", &source).expect("payload");
+        assert!(!payload.contains_key("cwd"));
+        let workspace = json!({ "conversationId": "263f33b3", "cwd": "", "workspacePaths": ["/work/app"], "fullyIdle": true });
+        assert_eq!(antigravity_payload("Stop", &workspace).expect("payload")["cwd"], "/work/app");
+    }
+
+    #[test]
+    fn only_a_tool_event_is_answered_with_allow() {
+        // An empty answer to a tool event blocks the tool: Antigravity CLI 1.5.21 did so.
+        assert_eq!(antigravity_answer("PreToolUse"), r#"{"decision":"allow"}"#);
+        assert_eq!(antigravity_answer("Stop"), "{}");
+    }
+
+    #[test]
+    fn the_antigravity_hook_runs_before_ask_question_only() {
+        let text = Agent::Antigravity.file_contents("/Users/me/Library/Application Support/VibeBuddy/bin/vibebuddy-hook");
+        let hook: Value = serde_json::from_str(&text).expect("valid JSON");
+        let command = |event: &str| format!("\"/Users/me/Library/Application Support/VibeBuddy/bin/vibebuddy-hook\" antigravity {event}");
+        assert_eq!(hook["PreToolUse"], json!([{ "matcher": "ask_question", "hooks": [{ "type": "command", "command": command("PreToolUse"), "timeout": 5 }] }]));
+        assert_eq!(hook["PostToolUse"][0]["matcher"], "*");
+        // Events without a matcher list their handlers directly: wrapped, Antigravity drops the whole file.
+        assert_eq!(hook["Stop"], json!([{ "type": "command", "command": command("Stop"), "timeout": 5 }]));
+        assert_eq!(hook["PreInvocation"][0]["command"], command("PreInvocation"));
+        assert_eq!(hook.as_object().unwrap().len(), ANTIGRAVITY_EVENTS.len());
+    }
+
+    #[test]
+    fn antigravity_is_present_only_once_one_of_its_own_directories_is() {
+        let home = std::env::temp_dir().join(format!("vibebuddy-hook-antigravity-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".gemini")).unwrap();
+        assert!(!Agent::Antigravity.is_present(&home), "Gemini CLI's directory alone");
+        std::fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+        assert!(Agent::Antigravity.is_present(&home));
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]

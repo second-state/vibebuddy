@@ -147,7 +147,8 @@ pub enum ActivitySource {
         repo: String,
         run_id: u64,
     },
-    /// An agent with no desktop app to deeplink into (OpenCode, GitHub Copilot CLI, Pi): K2 can only go to where it runs.
+    /// An agent with no session link to open (OpenCode, GitHub Copilot CLI, Pi, Antigravity): K2 can only go to where
+    /// it runs.
     Cli {
         agent: String,
         session_id: String,
@@ -484,6 +485,11 @@ impl ActivityTracker {
 
     pub fn has_activity(&self, id: &ActivityId) -> bool {
         self.activities.contains_key(&id.key)
+    }
+
+    /// The activity's card title, while it is running.
+    pub fn title(&self, id: &ActivityId) -> Option<String> {
+        self.activities.get(&id.key).map(|activity| activity.title.clone())
     }
 
     /// Mark the activity as waiting for the user. Marking it again doesn't trigger the voice again.

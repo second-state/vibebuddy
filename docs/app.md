@@ -89,7 +89,7 @@ Below the cards, the Characters made on this computer (`GET /v1/characters`) hav
 
 1. Welcome.
 2. Find the box: prompts you to plug in the box, lists the ports it finds, and once connected has the box blink to confirm. A box that left the factory on older firmware is offered the newer one right here, with the same confirmation as the Device tab; a box on other firmware is offered VibeBuddy firmware. Can be skipped, after which the menu bar keeps showing "Box not found".
-3. Connect agents: detects Codex, Claude Code, OpenCode, GitHub Copilot CLI and Pi, writes the hooks in one click, and prompts you to trust them in Codex (`/hooks` in the terminal, Settings › Hooks in the app). You can choose "Not now", but you can't skip this page.
+3. Connect agents: detects Codex, Claude Code, OpenCode, GitHub Copilot CLI, Pi and Antigravity, writes the hooks in one click, and prompts you to trust them in Codex (`/hooks` in the terminal, Settings › Hooks in the app). You can choose "Not now", but you can't skip this page.
 4. Pick a character: preview and write it to the box; the default robot comes first. On a box of a company edition, the company Character's card comes before it, the Kore card moves after the robot, and picking it puts the company Character back on (`POST /v1/device/edition/restore`), as on the Character tab. Can be skipped.
 5. Wi-Fi: put the box on a network, so this Mac reaches it without the cable (ADR-0012). Needs the box on the cable; can be skipped.
 6. Launch at login.

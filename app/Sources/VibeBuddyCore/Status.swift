@@ -62,7 +62,8 @@ public struct VibePlay: Codable, Equatable, Identifiable {
 
 /// One Activity as the daemon summarises it (daemon/src/activity.rs `ActivitySummary`).
 public struct ActivitySummary: Codable, Equatable, Sendable {
-    /// `codex`, `claude-code`, `github-actions`, or the agent a CLI hook names (`opencode`, `copilot`, `pi`).
+    /// `codex`, `claude-code`, `github-actions`, or the agent a CLI hook names (`opencode`, `copilot`, `pi`,
+    /// `antigravity`).
     public var agent: String
     /// The task card's title, with the prefix that tells agents apart (`CC:`, `CX:`…).
     public var title: String
@@ -354,8 +355,11 @@ public struct HooksSeen: Codable, Equatable {
     public var copilot: Date?
     /// Absent from daemons older than Pi support.
     public var pi: Date?
-    public init(codex: Date? = nil, claude: Date? = nil, opencode: Date? = nil, copilot: Date? = nil, pi: Date? = nil) {
+    /// Absent from daemons older than Antigravity support.
+    public var antigravity: Date?
+    public init(codex: Date? = nil, claude: Date? = nil, opencode: Date? = nil, copilot: Date? = nil, pi: Date? = nil, antigravity: Date? = nil) {
         self.codex = codex; self.claude = claude; self.opencode = opencode; self.copilot = copilot; self.pi = pi
+        self.antigravity = antigravity
     }
 
     public func lastEvent(_ agent: HookAgent) -> Date? {
@@ -365,6 +369,7 @@ public struct HooksSeen: Codable, Equatable {
         case .opencode: return opencode
         case .copilot: return copilot
         case .pi: return pi
+        case .antigravity: return antigravity
         }
     }
 }

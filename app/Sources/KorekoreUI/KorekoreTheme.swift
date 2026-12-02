@@ -76,6 +76,8 @@ public enum KorekoreTheme {
         public static let agentGh = Color(korekoreRGB: 0xA8D8FF)
         /// Pi tile.
         public static let agentPi = Color(korekoreRGB: 0xFFC59E)
+        /// Antigravity tile.
+        public static let agentAg = Color(korekoreRGB: 0xC9B8FF)
         /// Your own events (POST /v1/events) tile; Conversation nav tile.
         public static let agentApi = Color(korekoreRGB: 0xFFE58A)
     }
