@@ -3316,7 +3316,7 @@ dependencies = [
 
 [[package]]
 name = "vibebuddy-firmware-core"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "clatter",
  "ed25519-dalek",
@@ -3330,7 +3330,7 @@ dependencies = [
 
 [[package]]
 name = "vibebuddy-protocol"
-version = "0.6.5"
+version = "0.6.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3663,3 +3663,15 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[patch.unused]]
+name = "qapp"
+version = "0.3.0"
+
+[[patch.unused]]
+name = "qfull"
+version = "0.3.0"
+
+[[patch.unused]]
+name = "qtypes"
+version = "0.3.0"
