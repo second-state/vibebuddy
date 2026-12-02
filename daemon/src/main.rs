@@ -81,7 +81,7 @@ struct AppState {
     transport: Arc<dyn Transport>,
     /// All agents share one aggregator: the device has just one screen and one little buddy.
     activities: Arc<Mutex<ActivityTracker>>,
-    /// Session title lookup and cache: Claude app session titles and Codex thread names.
+    /// Session title lookup and cache: Claude app session titles, Codex thread names and Antigravity app titles.
     titles: Arc<Mutex<SessionTitles>>,
     /// What the device looks like right now, pieced together from diagnostic lines.
     device: Arc<Mutex<DeviceState>>,
@@ -1964,7 +1964,8 @@ async fn post_agent_hook(
     state.notify_status();
     let event = {
         let mut tracker = state.activities.lock().await;
-        agent_hooks::apply(&mut tracker, hook).map(|mut event| {
+        let mut titles = state.titles.lock().await;
+        agent_hooks::apply(&mut tracker, &mut titles, hook).map(|mut event| {
             tracker.stamp_live_fields(&mut event);
             event
         })

@@ -8,7 +8,7 @@ use crate::activity::{
     ActivityId, ActivitySource, ActivityStatus, ActivityTracker, Surface, TmuxPane, card_title, display_title,
     project_name,
 };
-use crate::session_titles::git_branch;
+use crate::session_titles::{SessionTitles, git_branch};
 
 #[derive(Debug, Default, Deserialize)]
 pub struct AgentHook {
@@ -50,13 +50,15 @@ fn card_names(agent: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-pub fn apply(tracker: &mut ActivityTracker, hook: AgentHook) -> Option<Event> {
+pub fn apply(tracker: &mut ActivityTracker, titles: &mut SessionTitles, hook: AgentHook) -> Option<Event> {
     let (prefix, fallback) = card_names(&hook.agent)?;
     tracker.note_workspace(hook.cwd.as_deref());
     let id = activity_id(&hook);
     let cwd = hook.cwd.as_deref();
     let project = project_name(cwd);
-    let title = card_title(prefix, &[cwd.and_then(git_branch)], project.as_deref(), fallback);
+    // First line: the title the Antigravity app gave the conversation, else the branch, else the project name.
+    let session_title = (hook.agent == "antigravity").then(|| titles.antigravity(&hook.session_id)).flatten();
+    let title = card_title(prefix, &[session_title, cwd.and_then(git_branch)], project.as_deref(), fallback);
     tracker.note_project(&id, &display_title("", project.as_deref().unwrap_or(fallback), fallback));
     let source = ActivitySource::Cli {
         agent: hook.agent.clone(),
@@ -130,30 +132,30 @@ mod tests {
     #[test]
     fn a_turn_is_announced_once_when_it_ends() {
         let mut tracker = ActivityTracker::default();
-        assert!(apply(&mut tracker, hook("opencode", "working", Some("msg_1"))).is_some());
-        apply(&mut tracker, hook("opencode", "working", Some("msg_1")));
-        let done = apply(&mut tracker, hook("opencode", "done", Some("msg_1"))).expect("announced");
+        assert!(apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "working", Some("msg_1"))).is_some());
+        apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "working", Some("msg_1")));
+        let done = apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "done", Some("msg_1"))).expect("announced");
         assert_eq!(done.event, "task.done");
         // OpenCode reports idle again without a new prompt: nothing more to say.
-        assert!(apply(&mut tracker, hook("opencode", "done", Some("msg_1"))).is_none_or(|event| event.event != "task.done"));
+        assert!(apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "done", Some("msg_1"))).is_none_or(|event| event.event != "task.done"));
     }
 
     #[test]
     fn a_question_at_the_end_of_the_turn_waits_on_the_user() {
         let mut tracker = ActivityTracker::default();
-        apply(&mut tracker, hook("copilot", "working", None));
+        apply(&mut tracker, &mut SessionTitles::disabled(), hook("copilot", "working", None));
         let mut asking = hook("copilot", "done", None);
         asking.response_kind = Some("input_required".to_owned());
-        let event = apply(&mut tracker, asking).expect("event");
+        let event = apply(&mut tracker, &mut SessionTitles::disabled(), asking).expect("event");
         assert_ne!(event.event, "task.done");
     }
 
     #[test]
     fn an_interrupted_turn_is_not_announced_as_done() {
         let mut tracker = ActivityTracker::default();
-        apply(&mut tracker, hook("opencode", "working", Some("msg_1")));
-        apply(&mut tracker, hook("opencode", "stopped", Some("msg_1")));
-        let after = apply(&mut tracker, hook("opencode", "done", Some("msg_1")));
+        apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "working", Some("msg_1")));
+        apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "stopped", Some("msg_1")));
+        let after = apply(&mut tracker, &mut SessionTitles::disabled(), hook("opencode", "done", Some("msg_1")));
         assert!(after.is_none_or(|event| event.event != "task.done"));
     }
 
@@ -164,7 +166,7 @@ mod tests {
         working.surface = Some("host".to_owned());
         working.host_bundle_id = Some("com.mitchellh.ghostty".to_owned());
         working.host_ttys = Some(vec!["ttys016".to_owned()]);
-        apply(&mut tracker, working);
+        apply(&mut tracker, &mut SessionTitles::disabled(), working);
         assert_eq!(
             tracker.focus_source(),
             Some(ActivitySource::Cli {
@@ -187,22 +189,51 @@ mod tests {
         let mut working = hook("antigravity", "working", None);
         working.surface = Some("host".to_owned());
         working.host_bundle_id = Some("com.mitchellh.ghostty".to_owned());
-        apply(&mut tracker, working);
+        apply(&mut tracker, &mut SessionTitles::disabled(), working);
         let waiting = apply_log(&mut tracker, "ses_1", true).expect("waiting");
         assert_eq!(waiting.event, "agent.input_required");
         assert!(waiting.title.as_deref().is_some_and(|title| title.starts_with("AG:")));
         assert!(matches!(tracker.focus_source(), Some(ActivitySource::Cli { surface: Surface::Host { .. }, .. })));
         // Approved: the tool runs and the hooks take over again.
-        apply(&mut tracker, hook("antigravity", "working", None));
+        apply(&mut tracker, &mut SessionTitles::disabled(), hook("antigravity", "working", None));
         let canceled = apply_log(&mut tracker, "ses_1", false);
         assert!(canceled.is_none_or(|event| event.event != "task.done"));
         assert!(apply_log(&mut tracker, "ses_1", true).is_none(), "the canceled turn is over");
     }
 
     #[test]
+    fn an_antigravity_card_shows_the_title_the_app_gave_the_conversation() {
+        let dir = std::env::temp_dir().join(format!("vibebuddy-antigravity-titles-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("conversation_summaries.db");
+        let connection = rusqlite::Connection::open(&db).unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '');
+                 INSERT INTO conversation_summaries VALUES ('ses_1', 'Tool Use And Shell Execution'), ('ses_2', '');",
+            )
+            .unwrap();
+        let mut titles = SessionTitles::with_antigravity_db(db);
+        let mut tracker = ActivityTracker::default();
+        let mut app = hook("antigravity", "working", None);
+        app.cwd = None;
+        let event = apply(&mut tracker, &mut titles, app).expect("event");
+        assert!(event.title.as_deref().is_some_and(|title| title.starts_with("AG:") && title.to_uppercase().contains("TOOL USE")), "{:?}", event.title);
+        // A conversation with no title (the CLI's) keeps the project name; other agents never look.
+        let mut cli = hook("antigravity", "working", None);
+        cli.session_id = "ses_2".to_owned();
+        let event = apply(&mut tracker, &mut titles, cli).expect("event");
+        assert!(event.title.as_deref().is_some_and(|title| title.contains("VIBE-BUDDY")), "{:?}", event.title);
+        let event = apply(&mut ActivityTracker::default(), &mut titles, hook("copilot", "working", None)).expect("event");
+        assert!(event.title.as_deref().is_some_and(|title| title.contains("VIBE-BUDDY")), "{:?}", event.title);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn an_unknown_agent_is_refused() {
         let mut tracker = ActivityTracker::default();
-        assert!(apply(&mut tracker, hook("made-up", "working", None)).is_none());
+        assert!(apply(&mut tracker, &mut SessionTitles::disabled(), hook("made-up", "working", None)).is_none());
         assert_eq!(tracker.focus_source(), None);
     }
 }

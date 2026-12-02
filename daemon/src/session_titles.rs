@@ -3,7 +3,8 @@
 //! The project name can't tell apart several things going on in one project. Both agents store session names locally:
 //! Claude App's session index has an auto-generated `title`, and Codex's `state_5.sqlite`
 //! has the user-given `name` and the thread's recorded `git_branch`. None of these is a prompt: the former is
-//! the summary the app's sidebar already shows, the latter are names the user typed. Codex's `title`
+//! the summary the app's sidebar already shows, the latter are names the user typed. Antigravity's app keeps the same kind
+//! of sidebar title in `conversation_summaries.db`; its CLI's conversations have none there. Codex's `title`
 //! column is the raw first message (mixed with injected context), so it's not used. Codex also appends each name it
 //! gives a thread to `session_index.jsonl` beside the database; that is read when the database doesn't know the thread.
 //! On Windows it is the only way to a WSL session's name: Codex's Linux build keeps the database on the Linux side,
@@ -25,10 +26,13 @@ const REFRESH_RESOLVED: Duration = Duration::from_secs(300);
 const CODEX_STATE_DB: &str = ".codex/state_5.sqlite";
 /// Beside the database: one `{"id", "thread_name", "updated_at"}` line per name Codex gave a thread, newest last.
 const CODEX_SESSION_INDEX: &str = "session_index.jsonl";
+/// The Antigravity app's index of its conversations, with the title its sidebar shows.
+const ANTIGRAVITY_DB: &str = ".gemini/antigravity/conversation_summaries.db";
 
 pub struct SessionTitles {
     enabled: bool,
     codex_db: Option<PathBuf>,
+    antigravity_db: Option<PathBuf>,
     cache: HashMap<String, Cached>,
     /// Whether the thread exists in Codex's thread table; misses are cached too, so background sessions don't
     /// open the database on every hook.
@@ -45,7 +49,8 @@ impl SessionTitles {
         let home = std::env::home_dir();
         Self {
             enabled: true,
-            codex_db: home.map(|home| home.join(CODEX_STATE_DB)),
+            codex_db: home.as_ref().map(|home| home.join(CODEX_STATE_DB)),
+            antigravity_db: home.map(|home| home.join(ANTIGRAVITY_DB)),
             cache: HashMap::new(),
             known: HashMap::new(),
         }
@@ -56,6 +61,7 @@ impl SessionTitles {
         Self {
             enabled: false,
             codex_db: None,
+            antigravity_db: None,
             cache: HashMap::new(),
             known: HashMap::new(),
         }
@@ -67,6 +73,7 @@ impl SessionTitles {
         Self {
             enabled: true,
             codex_db: Some(db),
+            antigravity_db: None,
             cache: HashMap::new(),
             known: HashMap::new(),
         }
@@ -119,6 +126,28 @@ impl SessionTitles {
         })
     }
 
+    /// The title the Antigravity app gave this conversation.
+    pub fn antigravity(&mut self, conversation_id: &str) -> Option<String> {
+        if !self.enabled {
+            return None;
+        }
+        let db = self.antigravity_db.clone()?;
+        let key = format!("antigravity:{conversation_id}");
+        self.lookup(&key, || antigravity_conversation_title(&db, conversation_id))
+    }
+
+    /// For tests: points at a specific Antigravity conversation index.
+    #[cfg(test)]
+    pub fn with_antigravity_db(db: PathBuf) -> Self {
+        Self {
+            enabled: true,
+            codex_db: None,
+            antigravity_db: Some(db),
+            cache: HashMap::new(),
+            known: HashMap::new(),
+        }
+    }
+
     fn lookup(&mut self, key: &str, fetch: impl FnOnce() -> Option<String>) -> Option<String> {
         let now = Instant::now();
         if let Some(cached) = self.cache.get(key) {
@@ -161,6 +190,23 @@ pub fn codex_thread_title(db: &Path, thread_id: &str) -> Option<String> {
     name.filter(|name| !name.trim().is_empty())
         .or_else(|| branch.filter(|branch| is_feature_branch(branch)))
         .map(|value| branch_tail(&value))
+}
+
+/// Opens the Antigravity app's conversation index read-only. Any failure, or an empty title, counts as no title.
+pub fn antigravity_conversation_title(db: &Path, conversation_id: &str) -> Option<String> {
+    let connection = rusqlite::Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    let title: String = connection
+        .query_row(
+            "SELECT title FROM conversation_summaries WHERE conversation_id = ?1",
+            [conversation_id],
+            |row| row.get(0),
+        )
+        .ok()?;
+    (!title.trim().is_empty()).then_some(title)
 }
 
 /// The newest name `session_index.jsonl` records for the thread. A name set to empty means none.
