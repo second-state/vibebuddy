@@ -127,7 +127,7 @@ Hook 是一个 Rust 二进制 [`hook/`](hook/)（`vibebuddy-hook codex` / `vibeb
 - OpenCode：VibeBuddy 自己的插件 `~/.config/opencode/plugins/vibebuddy.js`，把每个事件交给 hook。
 - GitHub Copilot CLI：VibeBuddy 自己的 hooks 文件 `~/.copilot/hooks/vibebuddy.json`。Copilot 在一轮结束时不给出回复内容，所以结尾留了问题的一轮也会播报为完成。
 - Pi（1.1.0 及以上）：VibeBuddy 自己的扩展 `~/.pi/agent/extensions/vibebuddy.js`，把每个事件交给 hook。运行中扩展弹出的对话框算作在等你。
-- Antigravity（App 和 `agy` CLI）：`~/.gemini/config/hooks.json` 里 VibeBuddy 自己的 `vibebuddy` 一项，你的其他项不动。和 Copilot 一样，结尾留了问题的一轮会播报为完成。一轮等你批准或被你取消时，Antigravity 的 hook 不发事件：VibeBuddy 从 CLI 的日志里读出这两件事；App 的一轮等批准时仍显示进行中，被取消后也一直显示进行中，直到过期。Antigravity 没有回到某个会话的链接，所以 K2 只把 App 或 CLI 所在的终端调到前面。Antigravity IDE 读同一份 hooks 文件，它的任务也会显示，但没有测试过。
+- Antigravity（App 和 `agy` CLI）：`~/.gemini/config/hooks.json` 里 VibeBuddy 自己的 `vibebuddy` 一项，你的其他项不动。App 里的会话，卡片显示 App 侧栏里的会话标题。和 Copilot 一样，结尾留了问题的一轮会播报为完成。一轮等你批准或被你取消时，Antigravity 的 hook 不发事件：VibeBuddy 从 CLI 的日志里读出这两件事；App 的一轮等批准时仍显示进行中，被取消后也一直显示进行中，直到过期。Antigravity 没有回到某个会话的链接，所以 K2 只把 App 或 CLI 所在的终端调到前面。Antigravity IDE 读同一份 hooks 文件，它的任务也会显示，但没有测试过。
 
 OpenCode、Copilot 和 Pi 的这几个文件只属于 VibeBuddy：接入时整份写入，移除时直接删除，不动你自己的配置。
 
