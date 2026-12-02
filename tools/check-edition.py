@@ -3,8 +3,8 @@
 
 Usage: tools/check-edition.py <port> <edition id>
 
-Sends device.hello and waits for `EDITION <id>` and `VOICES <id>`: the box has the edition, and wears its
-company Character. Exits 0 when both come, 1 otherwise. Needs pyserial.
+Sends device.hello and waits for `EDITION <id>` and `VOICES robot`: the box has the edition, and wears the
+robot, as tools/flash-factory.sh leaves it. Exits 0 when both come, 1 otherwise. Needs pyserial.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ def main(argv: list[str]) -> int:
     if len(argv) != 3:
         sys.exit(__doc__)
     port, edition_id = argv[1], argv[2]
-    wanted = {f"EDITION {edition_id}", f"VOICES {edition_id}"}
+    wanted = {f"EDITION {edition_id}", "VOICES robot"}
     seen: set[str] = set()
     deadline = time.monotonic() + 15
     next_hello = 0.0

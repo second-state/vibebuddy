@@ -16,6 +16,15 @@ We will not make a firmware build, an App build or an App component for each com
 - **The factory writes it.** A tool (`tools/make-edition`) builds the edition image from a company Character. The factory flashes it together with the firmware and the new partition table.
 - **The company's assets stay out of this repo.** This repo is open source. The company's logo, look, voice and lines belong to the company, so they go in a private repo.
 
+## 2026-12-02: only the boot logo
+
+We tried a company edition made from the robot on a real box. The App showed the company card and the robot's card side by side, both the robot. So the company Character goes from everything the user sees: a box of a company edition differs from an ordinary box only in its boot logo.
+
+- The App shows the same Character list as on any box, with no company card. The Mac app and the desktop app both do this.
+- The factory leaves the box wearing the robot: `tools/flash-factory.sh` and korekore.ai's `/edition-flash` write the robot's pack to `voices`, and the box says `VOICES robot`.
+- The edition image still holds a Character pack, as the firmware checks one, and its id must be the edition id. The robot's pack under the edition id fills that place. Nothing plays it.
+- The firmware and the daemon keep `EDITION`, `device.edition`, `.preview` and `.restore` unchanged, so no firmware release is needed. No App uses them now.
+
 ## Considered options
 
 - **Ship the company Character in the App.** Rejected: every ordinary user gets every company's assets, and each new company needs an App release.

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Flash a box of a company edition at the factory (ADR-0026), in one pass over the native USB port:
-# the bootloader, the partition table, the firmware, a blank otadata, the company Character's pack in voices
-# (so the box starts up wearing it) and the edition image in the edition partition. Then check that the box
-# reports the edition.
+# the bootloader, the partition table, the firmware, a blank otadata, the robot's pack in voices (the box
+# starts up wearing the robot, as an ordinary box does) and the edition image in the edition partition. Then
+# check that the box reports the edition.
 #
 # Usage: tools/flash-factory.sh <edition.bin> [port]
 # The edition image comes from tools/make_edition.py. The firmware is built first, as tools/flash.sh does.
@@ -32,18 +32,13 @@ if ! command -v esptool >/dev/null 2>&1; then
     exit 1
 fi
 
-work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
 # Check the image as the firmware will, and take the pack out of it for voices.
-edition_id="$(python3 - "${repo_root}/tools" "${edition}" "${work}/pack.bin" <<'EOF'
+edition_id="$(python3 - "${repo_root}/tools" "${edition}" <<'EOF'
 import sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import make_edition
-image = Path(sys.argv[2]).read_bytes()
-edition_id = make_edition.check(image)
-Path(sys.argv[3]).write_bytes(make_edition.pack_of(image))
-print(edition_id)
+print(make_edition.check(Path(sys.argv[2]).read_bytes()))
 EOF
 )"
 
@@ -54,7 +49,7 @@ esptool --chip esp32s3 --port "${serial_port}" --before default-reset --after ha
     0x0 "${build_dir}/bootloader.bin" \
     0x8000 "${build_dir}/partition-table.bin" \
     0x10000 "${build_dir}/vibebuddy-fw.bin" \
-    0x410000 "${work}/pack.bin" \
+    0x410000 "${repo_root}/characters/robot/pack.bin" \
     0xa10000 "${build_dir}/ota-data-initial.bin" \
     0xa14000 "${edition}"
 
