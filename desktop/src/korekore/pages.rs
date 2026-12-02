@@ -14,7 +14,7 @@ use super::picture::BoxPicture;
 use super::{sprites, theme, view};
 use crate::i18n::{UiLanguage, tr};
 use crate::status::{self, OperationKind, OperationState};
-use crate::{AddressChoice, BUILTIN, BoxDecoration, BoxScreens, CUSTOM, Message, ROBOT, agents, assets, client, config_dir, edition, short_time, wifi_failure};
+use crate::{AddressChoice, BUILTIN, BoxDecoration, BoxScreens, CUSTOM, Message, ROBOT, agents, assets, client, config_dir, short_time, wifi_failure};
 
 /// Leaves room for the scroll bar and the cards' shadows.
 pub(super) fn page<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
@@ -101,12 +101,7 @@ impl crate::App {
         let current = self.status.as_ref().and_then(|status| status.device.voice.clone());
         let wears_robot = matches!(current.as_deref(), Some(ROBOT | BUILTIN));
         let robot_in_use = wears_robot && self.characters.robot_lender.is_none();
-        // A box of a company edition (ADR-0026) has the company Character first, then the robot, then Kore.
-        let mut cards: Vec<Element<'_, Message>> = self.edition_card().into_iter().collect();
-        let edition = !cards.is_empty();
-        if !edition {
-            cards.push(self.kore_card());
-        }
+        let mut cards: Vec<Element<'_, Message>> = vec![self.kore_card()];
         cards.push(self.character_card(
             "VibeBuddy".to_owned(),
             tr("The original robot", &[]),
@@ -115,9 +110,6 @@ impl crate::App {
             Some(ROBOT),
             Message::UseRobot,
         ));
-        if edition {
-            cards.push(self.kore_card());
-        }
         for (voice, face) in self.voices.iter().zip(&self.faces) {
             cards.push(self.character_card(
                 voice.name.clone(),
@@ -259,22 +251,6 @@ impl crate::App {
             None => Space::new().into(),
         };
         self.card_of(name, summary, stage_content, in_use, play, use_it)
-    }
-
-    /// The company Character's card (ADR-0026) for a box of an edition, from the box's own copy: ▶ has the box say its
-    /// line, and Use puts it back on. None for an ordinary box.
-    pub(super) fn edition_card(&self) -> Option<Element<'_, Message>> {
-        let device = self.status.as_ref().map(|status| &status.device);
-        let (card, face) = self.edition.as_ref().filter(|(card, _)| edition::shown(device, card))?;
-        let in_use = device.and_then(|device| device.voice.as_deref()) == Some(card.id.as_str());
-        let can = self.online() && !self.busy();
-        // No look: the robot's face, as the box draws a Character without one.
-        let stage_content: Element<'_, Message> = match (face, &self.robot_face) {
-            (Some(face), _) => figure(face.clone()).into(),
-            (None, Some(robot)) => image(robot.clone()).filter_method(image::FilterMethod::Nearest).width(82.5).height(81).into(),
-            (None, None) => Space::new().into(),
-        };
-        Some(self.card_of(card.name.clone(), card.summary.clone(), stage_content, in_use, Some((false, can.then_some(Message::PreviewEdition))), Message::RestoreEdition))
     }
 
     /// A Character card: the look on a stage, the name with ▶ (■ while playing) and Use, or In use, and a line under it.

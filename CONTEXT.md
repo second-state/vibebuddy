@@ -121,11 +121,11 @@ One Character bundled into a single pack: its look (unless it uses the built-in 
 _Avoid_: voice pack (the older pack that held only five lines), 语音包, 音色包, asset pack, skin pack
 
 **Company edition (企业定制版)**:
-A batch of boxes that a company buys as a gift, each one with a company Character written at the factory. It is data on the box, in its own `edition` partition, never a separate firmware or App build: one firmware and one App serve every edition and every ordinary box (ADR-0026).
+A batch of boxes that a company buys as a gift, each one showing the company's boot logo when it is switched on. That is the only difference from an ordinary box: the box wears the robot, and the App looks the same. It is data on the box, in its own `edition` partition, never a separate firmware or App build: one firmware and one App serve every edition and every ordinary box (ADR-0026).
 _Avoid_: custom build, OEM version, white label
 
 **Company Character (品牌角色)**:
-The Character a company edition carries, made from the company's logo or mascot. The App shows it first in the Character list, only on a box of that edition. The user can change to another Character and go back to it in one step; it is never locked.
+The Character pack a company edition image carries, under the edition id. Since 2026-12-02 it is only a placeholder that the firmware checks: the factory puts the robot's pack there, and the App doesn't show it (ADR-0026).
 _Avoid_: brand skin, corporate theme
 
 **Making a Character (创建角色)**:

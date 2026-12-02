@@ -23,15 +23,8 @@ struct KorekoreCharacterPage: View {
                     KorekoreMakingRow(model: model, making: making)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3), spacing: 12) {
-                    // A box of a company edition (ADR-0026) has the company Character first, then the robot, then Kore.
-                    if let edition = model.edition {
-                        editionCard(edition)
-                        robotCard
-                        koreCard
-                    } else {
-                        koreCard
-                        robotCard
-                    }
+                    koreCard
+                    robotCard
                     ForEach(Resources.bundledVoices) { entry in
                         voiceCard(entry)
                     }
@@ -134,18 +127,6 @@ struct KorekoreCharacterPage: View {
                 }
                 Text("The box itself. “Kore kore!”").font(.rounded(12, weight: 400)).foregroundStyle(Theme.Colors.muted)
                     .lineLimit(2, reservesSpace: true)
-            }
-        }
-    }
-
-    /// The company Character (ADR-0026), from the box's own copy: ▶ has the box say its line, and Use puts it back on.
-    private func editionCard(_ edition: EditionCard) -> some View {
-        card(name: edition.name, summary: edition.summary, inUse: model.status?.device.voice == edition.id, previewID: nil,
-             use: model.restoreEdition, playOnBox: model.previewEdition) {
-            if let frame = model.editionFrame {
-                Image(nsImage: LookImages.figure(frame)).interpolation(.none).padding(.bottom, 2)
-            } else if let face = Resources.robotFace {
-                Image(nsImage: LookImages.figure(face)).interpolation(.none).padding(.bottom, 8)
             }
         }
     }
