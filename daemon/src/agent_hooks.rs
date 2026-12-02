@@ -1,4 +1,4 @@
-//! Maps the agents without a desktop app of their own (OpenCode, GitHub Copilot CLI, Pi) onto the generic activity
+//! Maps the agents without a session link (OpenCode, GitHub Copilot CLI, Pi, Antigravity) onto the generic activity
 //! model. Their hook already turned each agent's events into the same five, so one adapter serves them all.
 
 use serde::Deserialize;
@@ -10,7 +10,7 @@ use crate::activity::{
 };
 use crate::session_titles::git_branch;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct AgentHook {
     pub agent: String,
     pub session_id: String,
@@ -45,6 +45,7 @@ fn card_names(agent: &str) -> Option<(&'static str, &'static str)> {
         "opencode" => Some(("OC:", "OPENCODE")),
         "copilot" => Some(("CP:", "COPILOT")),
         "pi" => Some(("PI:", "PI")),
+        "antigravity" => Some(("AG:", "ANTIGRAVITY")),
         _ => None,
     }
 }
@@ -87,6 +88,19 @@ pub fn apply(tracker: &mut ActivityTracker, hook: AgentHook) -> Option<Event> {
         _ => None,
     };
     tracker.associate_source(&id, source);
+    if let Some(event) = event.as_mut() {
+        tracker.refresh_cards(event);
+    }
+    event
+}
+
+/// What Antigravity CLI's log shows and its hooks don't (`antigravity_log`): the turn waits on the user's approval,
+/// or the user canceled it. It only moves a turn the hooks started, keeping its title and where K2 goes.
+pub fn apply_log(tracker: &mut ActivityTracker, session_id: &str, waiting: bool) -> Option<Event> {
+    let hook = AgentHook { agent: "antigravity".to_owned(), session_id: session_id.to_owned(), ..AgentHook::default() };
+    let id = activity_id(&hook);
+    let title = tracker.title(&id)?;
+    let mut event = if waiting { tracker.require_input(&id, &title) } else { tracker.discard(&id, "STOPPED") };
     if let Some(event) = event.as_mut() {
         tracker.refresh_cards(event);
     }
@@ -164,6 +178,25 @@ mod tests {
                 },
             })
         );
+    }
+
+    #[test]
+    fn the_log_moves_only_a_turn_the_hooks_started() {
+        let mut tracker = ActivityTracker::default();
+        assert!(apply_log(&mut tracker, "ses_1", true).is_none(), "no hooks, no card");
+        let mut working = hook("antigravity", "working", None);
+        working.surface = Some("host".to_owned());
+        working.host_bundle_id = Some("com.mitchellh.ghostty".to_owned());
+        apply(&mut tracker, working);
+        let waiting = apply_log(&mut tracker, "ses_1", true).expect("waiting");
+        assert_eq!(waiting.event, "agent.input_required");
+        assert!(waiting.title.as_deref().is_some_and(|title| title.starts_with("AG:")));
+        assert!(matches!(tracker.focus_source(), Some(ActivitySource::Cli { surface: Surface::Host { .. }, .. })));
+        // Approved: the tool runs and the hooks take over again.
+        apply(&mut tracker, hook("antigravity", "working", None));
+        let canceled = apply_log(&mut tracker, "ses_1", false);
+        assert!(canceled.is_none_or(|event| event.event != "task.done"));
+        assert!(apply_log(&mut tracker, "ses_1", true).is_none(), "the canceled turn is over");
     }
 
     #[test]

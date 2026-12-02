@@ -190,6 +190,36 @@
     ".oooooooooo."
    ]
   },
+  "ag": {
+   "label": "Antigravity",
+   "tile": "#C9B8FF",
+   "glyph10": [
+    "..........",
+    "....xx....",
+    "...xxxx...",
+    "...xxxx...",
+    "..xxxxxx..",
+    "..xx..xx..",
+    ".xx....xx.",
+    ".xx....xx.",
+    "xx......xx",
+    ".........."
+   ],
+   "tile12": [
+    ".oooooooooo.",
+    "ooggggggggoo",
+    "oggggxxggggo",
+    "ogggxxxxgggo",
+    "ogggxxxxgggo",
+    "oggxxxxxxggo",
+    "oggxxggxxggo",
+    "ogxxggggxxgo",
+    "ogxxggggxxgo",
+    "oxxggggggxxo",
+    "ooggggggggoo",
+    ".oooooooooo."
+   ]
+  },
   "api": {
    "label": "Your own events",
    "tile": "#FFE58A",

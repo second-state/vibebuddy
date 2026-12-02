@@ -343,6 +343,7 @@ struct KorekoreOnboarding: View {
         if installed { return String(localized: "connected") }
         if agent.ownsFile { return String(localized: "a file of korekore's own") }
         let path = HookInstaller.configURL(for: agent).path.replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
+        if agent.ownedKey != nil { return String(localized: "\(path) · an entry of korekore's own") }
         return String(localized: "\(path) · \(agent.events.count) events")
     }
 

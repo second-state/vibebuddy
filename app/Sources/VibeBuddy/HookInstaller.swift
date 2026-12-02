@@ -3,7 +3,8 @@ import VibeBuddyCore
 
 /// Hook setup: copies vibebuddy-hook to Application Support, then merges the hook entries into
 /// the user-level config. Only our own entries are added or removed (VibeBuddyCore.HookConfig). OpenCode,
-/// Copilot and Pi get a whole file of VibeBuddy's own instead, made by the hook binary.
+/// Copilot and Pi get a whole file of VibeBuddy's own instead, and Antigravity a key of VibeBuddy's own in its
+/// shared hooks file; the hook binary makes both.
 struct HookInstaller {
     struct Plan {
         let agent: HookAgent
@@ -24,6 +25,8 @@ struct HookInstaller {
         case .opencode: return home.appendingPathComponent(".config/opencode")
         case .copilot: return home.appendingPathComponent(".copilot")
         case .pi: return home.appendingPathComponent(".pi/agent")
+        // Shared with Gemini CLI, so it alone doesn't mean Antigravity has run here: see `isPresent`.
+        case .antigravity: return home.appendingPathComponent(".gemini")
         }
     }
 
@@ -34,12 +37,17 @@ struct HookInstaller {
         case .opencode: return directory(agent).appendingPathComponent("plugins/vibebuddy.js")
         case .copilot: return directory(agent).appendingPathComponent("hooks/vibebuddy.json")
         case .pi: return directory(agent).appendingPathComponent("extensions/vibebuddy.js")
+        case .antigravity: return directory(agent).appendingPathComponent("config/hooks.json")
         }
     }
 
-    /// Whether this agent is installed on this machine: checks for its user directory.
+    /// Whether this agent is installed on this machine: checks for its user directory. Antigravity's app, CLI and
+    /// IDE each keep one of their own.
     static func isPresent(_ agent: HookAgent) -> Bool {
-        FileManager.default.fileExists(atPath: directory(agent).path)
+        guard agent == .antigravity else { return FileManager.default.fileExists(atPath: directory(agent).path) }
+        return ["antigravity", "antigravity-cli", "antigravity-ide"].contains {
+            FileManager.default.fileExists(atPath: directory(agent).appendingPathComponent($0).path)
+        }
     }
 
     /// When the config file was last written; compared with the last event time the daemon reports, it tells
@@ -64,6 +72,11 @@ struct HookInstaller {
     }
 
     static func isInstalled(_ agent: HookAgent) -> Bool {
+        if let key = agent.ownedKey {
+            // Exactly what this hook writes: an older hook's value is repaired.
+            guard let current = readConfig(configURL(for: agent))[key], let wanted = ownedKeyValue(agent) else { return false }
+            return NSDictionary(dictionary: [key: current]).isEqual(to: [key: wanted])
+        }
         if agent.ownsFile {
             return (try? String(contentsOf: configURL(for: agent), encoding: .utf8))?.contains(Resources.installedHookBinary.path) ?? false
         }
@@ -92,7 +105,7 @@ struct HookInstaller {
     @discardableResult
     static func migrateLegacyCommands() -> [HookAgent] {
         var rewritten: [HookAgent] = []
-        for agent in HookAgent.allCases where !agent.ownsFile {
+        for agent in HookAgent.allCases where !agent.ownsFile && agent.ownedKey == nil {
             let url = configURL(for: agent)
             let before = readConfig(url)
             guard let hooks = before["hooks"] as? [String: Any] else { continue }
@@ -111,6 +124,10 @@ struct HookInstaller {
 
     static func installPlan(for agent: HookAgent) -> Plan {
         let url = configURL(for: agent)
+        if let key = agent.ownedKey {
+            guard let value = ownedKeyValue(agent) else { return Plan(agent: agent, configURL: url, diff: [], contents: nil) }
+            return keyPlan(agent, key: key, url: url, value: value)
+        }
         if agent.ownsFile {
             // Without the hook to make the file there is nothing to write; never let that read as "delete it".
             guard let contents = ownedFileContents(agent) else { return Plan(agent: agent, configURL: url, diff: [], contents: nil) }
@@ -123,6 +140,7 @@ struct HookInstaller {
 
     static func removePlan(for agent: HookAgent) -> Plan {
         let url = configURL(for: agent)
+        if let key = agent.ownedKey { return keyPlan(agent, key: key, url: url, value: nil) }
         if agent.ownsFile { return ownedFilePlan(agent, url: url, after: nil) }
         let before = readConfig(url)
         return mergePlan(agent, url: url, before: before, after: HookConfig.removed(from: before))
@@ -132,6 +150,19 @@ struct HookInstaller {
         // Don't escape slashes: JSONSerialization writes / as \/ by default, which leaves paths looking chewed.
         let data = try? JSONSerialization.data(withJSONObject: after, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         return Plan(agent: agent, configURL: url, diff: HookConfig.describeChange(from: before, to: after, agent: agent), contents: data)
+    }
+
+    private static func keyPlan(_ agent: HookAgent, key: String, url: URL, value: Any?) -> Plan {
+        let before = readConfig(url)
+        let after = HookConfig.settingKey(key, in: before, to: value)
+        let data = try? JSONSerialization.data(withJSONObject: after, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return Plan(agent: agent, configURL: url, diff: HookConfig.describeOwnedKey(key, from: before, to: after), contents: data)
+    }
+
+    /// The value of VibeBuddy's key, as the hook makes it.
+    private static func ownedKeyValue(_ agent: HookAgent) -> Any? {
+        guard let text = ownedFileContents(agent) else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(text.utf8))
     }
 
     private static func ownedFilePlan(_ agent: HookAgent, url: URL, after: String?) -> Plan {

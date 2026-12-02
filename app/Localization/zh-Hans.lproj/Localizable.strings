@@ -394,6 +394,7 @@
 "korekore lives in the tray now. Kore kore when someone needs you." = "korekore 现在在托盘里。有人需要你时，Kore kore！";
 " for this box (%@)." = "，适用于这个盒子（%@）。";
 "%@ · %lld events" = "%@ · %lld 个事件";
+"%@ · an entry of korekore's own" = "%@ · korekore 自己的一项";
 "All set. Yatta!" = "都好了。Yatta！";
 "Already have a VibeBuddy? Same box, new name. Everything you set up carries over." = "已经有 VibeBuddy 了？同一个盒子，换了新名字。你设置过的一切都保留。";
 "Blink again" = "再闪一次";

@@ -8,7 +8,7 @@ VibeBuddy turns status events from local programs into pictures and sounds on a 
 
 ### `vibebuddyd`
 
-- Receives generic events on `POST /v1/events`, and minimized agent lifecycle events on `POST /v1/codex-hooks`, `POST /v1/claude-hooks` and `POST /v1/agent-hooks` (OpenCode, GitHub Copilot CLI, Pi).
+- Receives generic events on `POST /v1/events`, and minimized agent lifecycle events on `POST /v1/codex-hooks`, `POST /v1/claude-hooks` and `POST /v1/agent-hooks` (OpenCode, GitHub Copilot CLI, Pi, Antigravity). Antigravity's hooks say nothing while a turn waits on an approval or is canceled, so the daemon also reads the Antigravity CLI's log (`daemon/src/antigravity_log.rs`).
 - Validates and encodes VibeBuddy Protocol messages.
 - Manages device discovery, the serial connection, reconnection after a drop, and device state.
 - Routes button events reported by the device back to local consumers.
@@ -44,7 +44,7 @@ VibeBuddy turns status events from local programs into pictures and sounds on a 
 ```text
 Codex Hook -------> privacy filter -> POST /v1/codex-hooks ---+
 Claude Code Hook -> privacy filter -> POST /v1/claude-hooks --+
-OpenCode / Copilot / Pi -> privacy filter -> POST /v1/agent-hooks --+
+OpenCode / Copilot / Pi / Antigravity -> privacy filter -> POST /v1/agent-hooks --+
 Other producer ------------------> POST /v1/events -----------+-> vibebuddyd -> USB -> ESP32-S3
 Codex / Claude / Browser <---------- open source <------------+<- vibebuddyd <- K2
 ```

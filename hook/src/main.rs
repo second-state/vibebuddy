@@ -79,17 +79,23 @@ fn main() {
         }
         return;
     }
-    // `vibebuddy-hook agent-file opencode [hook path]`: prints the file VibeBuddy owns in that agent's config, for
-    // the Mac app to show and write. The hook path defaults to this binary.
+    // `vibebuddy-hook agent-file opencode [hook path]`: prints what VibeBuddy owns in that agent's config (the whole
+    // file, or for Antigravity the value of its key), for the Mac app to show and write. The hook path defaults to this binary.
     if agent == "agent-file" {
         let mut args = std::env::args().skip(2);
         let Some(target) = args.next().as_deref().and_then(cli_agents::Agent::from_argument) else {
-            eprintln!("usage: vibebuddy-hook agent-file opencode|copilot|pi [hook path]");
+            eprintln!("usage: vibebuddy-hook agent-file opencode|copilot|pi|antigravity [hook path]");
             std::process::exit(2);
         };
         let hook = args.next().or_else(|| std::env::current_exe().ok().map(|path| path.display().to_string()));
         print!("{}", target.file_contents(&hook.unwrap_or_default()));
         return;
+    }
+    // Antigravity reads the answer to a tool event as its decision, and an empty one blocks the tool: answer first.
+    if agent == "antigravity" {
+        let event = std::env::args().nth(2).unwrap_or_default();
+        println!("{}", cli_agents::antigravity_answer(&event));
+        let _ = std::io::stdout().flush();
     }
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_err() {
@@ -123,9 +129,13 @@ fn main() {
             Some(payload) => (cli_agents::ENDPOINT, payload),
             None => return,
         },
+        "antigravity" => match std::env::args().nth(2).and_then(|event| cli_agents::antigravity_payload(&event, &source)) {
+            Some(payload) => (cli_agents::ENDPOINT, payload),
+            None => return,
+        },
         _ => {
-            eprintln!("usage: vibebuddy-hook codex|claude|opencode|copilot|pi <event>  (reads the hook payload from stdin)");
-            eprintln!("       vibebuddy-hook agent-file opencode|copilot|pi [hook path]  (prints the file VibeBuddy owns there)");
+            eprintln!("usage: vibebuddy-hook codex|claude|opencode|copilot|pi|antigravity <event>  (reads the hook payload from stdin)");
+            eprintln!("       vibebuddy-hook agent-file opencode|copilot|pi|antigravity [hook path]  (prints what VibeBuddy owns there)");
             eprintln!("       vibebuddy-hook install|uninstall  (adds or removes the hooks, where there is no app)");
             return;
         }

@@ -3,6 +3,7 @@ mod activity;
 mod app_server;
 mod ci;
 mod agent_hooks;
+mod antigravity_log;
 mod claude_hooks;
 mod codex_hooks;
 mod config;
@@ -374,6 +375,7 @@ async fn main() {
     tokio::spawn(sweep_expired_activities(state.clone()));
     tokio::spawn(send_heartbeats(state.clone()));
     tokio::spawn(poll_ci(state.clone()));
+    tokio::spawn(watch_antigravity_log(state.clone()));
     tokio::spawn(handle_device_events(state.clone(), device_events));
     tokio::spawn(state.vibeplays.clone().run());
     tokio::spawn(handle_vibeplays(state.clone(), vibeplay_inbound));
@@ -1758,6 +1760,30 @@ fn local_day(now: &chrono::DateTime<chrono::Local>) -> u32 {
     now.year() as u32 * 10_000 + now.month() * 100 + now.day()
 }
 
+/// Reads Antigravity CLI's log for what its hooks don't say: a turn waiting on the user's approval, or canceled.
+async fn watch_antigravity_log(state: AppState) {
+    let Some(dir) = antigravity_log::dir() else { return };
+    let mut watcher = antigravity_log::LogWatcher::default();
+    let mut ticker = tokio::time::interval(antigravity_log::POLL_INTERVAL);
+    loop {
+        ticker.tick().await;
+        for signal in watcher.poll(&dir) {
+            let event = {
+                let mut tracker = state.activities.lock().await;
+                let (session, waiting) = match &signal {
+                    antigravity_log::Signal::Waiting(session) => (session, true),
+                    antigravity_log::Signal::Canceled(session) => (session, false),
+                };
+                agent_hooks::apply_log(&mut tracker, session, waiting).map(|mut event| {
+                    tracker.stamp_live_fields(&mut event);
+                    event
+                })
+            };
+            let _ = forward(state.clone(), event).await;
+        }
+    }
+}
+
 /// Poll GitHub Actions. Does nothing when no repos are configured.
 async fn poll_ci(state: AppState) {
     let mut watcher = CiWatcher::default();
@@ -1931,6 +1957,7 @@ async fn post_agent_hook(
             "opencode" => seen.opencode = now,
             "copilot" => seen.copilot = now,
             "pi" => seen.pi = now,
+            "antigravity" => seen.antigravity = now,
             _ => {}
         }
     }

@@ -76,6 +76,8 @@ pub const AGENT_OC: Color = Color::from_rgb8(0x8F, 0xE3, 0xC4);
 pub const AGENT_GH: Color = Color::from_rgb8(0xA8, 0xD8, 0xFF);
 /// Pi tile.
 pub const AGENT_PI: Color = Color::from_rgb8(0xFF, 0xC5, 0x9E);
+/// Antigravity tile.
+pub const AGENT_AG: Color = Color::from_rgb8(0xC9, 0xB8, 0xFF);
 /// Your own events (POST /v1/events) tile; Conversation nav tile.
 pub const AGENT_API: Color = Color::from_rgb8(0xFF, 0xE5, 0x8A);
 

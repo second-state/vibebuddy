@@ -111,6 +111,7 @@ struct KorekoreAgentRow: View {
         case .opencode: "icon-oc"
         case .copilot: "icon-gh"
         case .pi: "icon-pi"
+        case .antigravity: "icon-ag"
         }
     }
 

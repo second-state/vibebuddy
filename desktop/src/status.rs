@@ -145,7 +145,8 @@ impl Plan {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Activity {
-    /// `codex`, `claude-code`, `github-actions`, or the agent a CLI hook names (`opencode`, `copilot`, `pi`).
+    /// `codex`, `claude-code`, `github-actions`, or the agent a CLI hook names (`opencode`, `copilot`, `pi`,
+    /// `antigravity`).
     pub agent: String,
     /// The task card's title, with the prefix that tells agents apart (`CC:`, `CX:`…).
     pub title: String,
@@ -421,6 +422,7 @@ pub struct Hooks {
     pub opencode: Option<String>,
     pub copilot: Option<String>,
     pub pi: Option<String>,
+    pub antigravity: Option<String>,
 }
 
 /// The daemon owns this; the app only reads it and writes it back whole through `PUT /v1/config`.

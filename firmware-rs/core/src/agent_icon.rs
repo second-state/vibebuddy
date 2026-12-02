@@ -16,6 +16,7 @@ pub enum AgentIcon {
     OpenCode,
     Copilot,
     Pi,
+    Antigravity,
     /// GitHub Actions runs.
     Ci,
 }
@@ -29,6 +30,7 @@ impl AgentIcon {
             "opencode" => Self::OpenCode,
             "copilot" => Self::Copilot,
             "pi" => Self::Pi,
+            "antigravity" => Self::Antigravity,
             "github-actions" => Self::Ci,
             _ => return None,
         })
@@ -42,6 +44,7 @@ impl AgentIcon {
             Self::OpenCode => b"OC:",
             Self::Copilot => b"CP:",
             Self::Pi => b"PI:",
+            Self::Antigravity => b"AG:",
             Self::Ci => b"CI:",
         }
     }
@@ -53,6 +56,7 @@ impl AgentIcon {
             Self::OpenCode => &pixels::OPENCODE,
             Self::Copilot => &pixels::COPILOT,
             Self::Pi => &pixels::PI,
+            Self::Antigravity => &pixels::ANTIGRAVITY,
             Self::Ci => &pixels::CI,
         }
     }

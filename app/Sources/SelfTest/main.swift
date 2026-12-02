@@ -263,6 +263,13 @@ let diff = HookConfig.describeChange(from: existing, to: installed, agent: .code
 check(diff.contains("- Stop: /usr/bin/python3 /old/codex-hook.py") && diff.contains("+ Stop: \"\(binary)\" codex"), "change description: \(diff)")
 check(HookAgent.claude.events.count == 8, "Claude has eight events")
 check(HookAgent.opencode.ownsFile && HookAgent.copilot.ownsFile && HookAgent.pi.ownsFile && !HookAgent.codex.ownsFile, "OpenCode, Copilot and Pi get a file of their own")
+check(!HookAgent.antigravity.ownsFile && HookAgent.antigravity.ownedKey == "vibebuddy" && HookAgent.antigravity.events.isEmpty, "Antigravity gets a key of its own")
+let antigravityBefore: [String: Any] = ["my-linter": ["PostToolUse": [["matcher": "run_command"]]]]
+let antigravityAfter = HookConfig.settingKey("vibebuddy", in: antigravityBefore, to: ["Stop": [["command": "x"]]])
+check(antigravityAfter["my-linter"] != nil && antigravityAfter["vibebuddy"] != nil, "setting our key keeps the user's hooks")
+check(HookConfig.settingKey("vibebuddy", in: antigravityAfter, to: nil).keys.sorted() == ["my-linter"], "removing our key leaves only the user's hooks")
+check(HookConfig.describeOwnedKey("vibebuddy", from: antigravityBefore, to: antigravityAfter).first == "+ {", "setting our key shows it whole")
+check(HookConfig.describeOwnedKey("vibebuddy", from: antigravityBefore, to: antigravityBefore).isEmpty, "an unchanged key needs no write")
 check(HookConfig.describeOwnedFile(from: nil, to: "a\nb\n") == ["+ a", "+ b"], "writing an owned file shows every line")
 check(HookConfig.describeOwnedFile(from: "a\n", to: nil) == ["- a"], "removing an owned file shows what goes")
 check(HookConfig.describeOwnedFile(from: "a\n", to: "a\n").isEmpty, "an unchanged owned file needs no write")

@@ -110,6 +110,7 @@ fn draw_the_korekore_pages() {
         setup("opencode", "OpenCode", true, true),
         setup("pi", "Pi", true, false),
         setup("copilot", "GitHub Copilot CLI", false, false),
+        setup("antigravity", "Antigravity", true, false),
     ];
     for page in 0..5 {
         app.guide = Some(page);
