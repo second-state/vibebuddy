@@ -171,7 +171,7 @@ Firmware that doesn't know `occasion` ignores it and plays the ordinary line; fi
 
 Each of the four Characters gets a look of its own; the code-drawn robot stays the built-in default Character's look, shown when the box has no Character pack.
 
-The robot is a Character the user can pick again at any time: it comes first on the Character tab. Like every other Character it has its own voice: the built-in voice's five fixed lines (`voices/jessica/`, packed as `robot`), which no other Character can replace. Its card is marked Default. Earlier versions let a preset lend the robot its voice and lines; a box written that way shows the robot's card as not in use until the robot is written again. A box with no pack at all also counts as wearing the robot.
+The robot is a Character the user can pick again at any time: it comes first on the Character tab. Like every other Character it has its own voice: the built-in voice's five fixed lines (`voices/jessica/`), which no other Character can replace. Its pack is `characters/robot/pack.bin`, like any other Character's, built by `tools/make-robot-pack.py`; it has no look, so the box draws the robot. Its card is marked Default. Earlier versions let a preset lend the robot its voice and lines; a box written that way shows the robot's card as not in use until the robot is written again. A box with no pack at all also counts as wearing the robot.
 
 ### Four key frames, moved by the firmware
 

@@ -23,7 +23,6 @@ for binary in vibebuddyd vibebuddy-hook vibebuddy-desktop; do
     cp "${repo}/target/release/${binary}.exe" "${stage}/"
 done
 # The app looks for the packs in voices\ beside itself (desktop/src/assets.rs).
-python "${repo}/tools/make_voice_pack.py" "${repo}/voices/jessica" robot "${stage}/voices/robot.bin" >/dev/null
 for pack in "${repo}"/characters/*/pack.bin; do
     id="$(basename "$(dirname "${pack}")")"
     cp "${pack}" "${stage}/voices/${id}.bin"
