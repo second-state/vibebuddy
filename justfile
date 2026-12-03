@@ -53,6 +53,18 @@ screenshot port out:
 signing-setup:
     tools/setup-release-signing.sh
 
+# Stops a release whose lockfiles changed beyond version lines, and puts them back. A cargo [patch] in a
+# .cargo/config.toml above the repo leaks into them: v0.6.6's commit lost vibeplay-app's qingos-sdk git source and
+# gained [[patch.unused]], and CI's --locked build failed.
+_only-version-bumps +lockfiles:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    other="$(git diff -U0 -- {{lockfiles}} | grep '^[-+]' | grep -v '^[-+][-+][-+] ' | grep -v '^[-+]version = ' || true)"
+    [[ -z "${other}" ]] && exit 0
+    git checkout -- {{lockfiles}}
+    printf 'the lockfiles changed beyond version numbers; does a .cargo/config.toml above the repo set a [patch]?\n%s\n' "${other}" >&2
+    exit 2
+
 # Cut a release: just release 0.2.0 → bump Cargo.toml, commit, tag v0.2.0, push; CI takes over notarization and publishing
 release version:
     #!/usr/bin/env bash
@@ -91,6 +103,7 @@ release version:
     # The VibePlay app is a workspace of its own too, with the same two crates in its lockfile; CI tests it --locked
     # (v0.6.3's main build failed there).
     cargo update --manifest-path vibeplay-app/Cargo.toml -p vibebuddy-firmware-core -p vibebuddy-protocol --offline -q
+    just _only-version-bumps Cargo.lock firmware-rs/device/Cargo.lock vibeplay-app/Cargo.lock || { git checkout -- Cargo.toml; exit 2; }
     git add Cargo.toml Cargo.lock firmware-rs/device/Cargo.lock vibeplay-app/Cargo.lock
     git commit -q -m "release: v${v}"
     git tag -a "v${v}" -m "VibeBuddy v${v}"
@@ -122,6 +135,7 @@ release-firmware version:
     done
     perl -pi -e 'BEGIN{$new=shift} s/^version = ".*"/version = "$new"/ && ($done++) unless $done' "${v}" firmware-rs/device/Cargo.toml
     RUSTUP_TOOLCHAIN=stable cargo update --manifest-path firmware-rs/device/Cargo.toml -p vibebuddy-firmware --offline -q
+    just _only-version-bumps firmware-rs/device/Cargo.lock || { git checkout -- firmware-rs/device/Cargo.toml; exit 2; }
     git add firmware-rs/device/Cargo.toml firmware-rs/device/Cargo.lock
     git commit -q -m "release: firmware-v${v}"
     git tag -a "firmware-v${v}" -m "VibeBuddy firmware v${v}"
