@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use tokio::process::Command;
 
-use crate::activity::{ActivitySource, Surface, TmuxPane};
+use crate::activity::{ActivitySource, RexBlock, Surface, TmuxPane};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 const CODEX_BUNDLE_ID: &str = "com.openai.codex";
@@ -20,6 +20,10 @@ const TERMINAL_BUNDLE_ID: &str = "com.apple.Terminal";
 const ITERM_BUNDLE_ID: &str = "com.googlecode.iterm2";
 /// Warp's channels: `dev.warp.Warp-Stable`, `dev.warp.Warp-Preview`, …
 const WARP_BUNDLE_PREFIX: &str = "dev.warp.Warp";
+const REX_BUNDLE_ID: &str = "com.superlogical.rex";
+/// Rex's command-line tool, inside the app: the server helper is the same binary. The daemon runs with launchd's bare
+/// PATH, and a `rex` elsewhere may be another program of that name, so only the one in Rex.app is used.
+const REX_CLI_IN_APP: &str = "Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex";
 /// Turns the tty arguments (`ttys016`) into `targets`, the device paths terminals name.
 const TTY_TARGETS: [&str; 5] = [
     "on run argv",
@@ -117,7 +121,21 @@ pub async fn open(source: ActivitySource) -> Result<String, String> {
         }
         return focus_window(pids).await;
     }
-    if let Some(Surface::Host { bundle_id, ttys, tmux, focus_url }) = surface_of(&source) {
+    if let Some(Surface::Host { bundle_id, ttys, tmux, focus_url, rex }) = surface_of(&source) {
+        // Rex runs its terminals on a server, and the block is focused through it. Like Warp's link, the variables
+        // are inherited by anything started from a Rex terminal, so they only count when Rex really is the host.
+        if tmux.is_none()
+            && let Some(rex) = rex
+            && bundle_id == REX_BUNDLE_ID
+        {
+            match focus_rex_block(rex).await {
+                Ok(block) => {
+                    run("/usr/bin/open", &["-b", REX_BUNDLE_ID]).await?;
+                    return Ok(format!("{REX_BUNDLE_ID} {block}"));
+                }
+                Err(error) => tracing::info!(%error, "cannot focus the session's Rex block, bringing Rex forward"),
+            }
+        }
         // Warp hands each session a deeplink back to its pane; it only counts when Warp really is the host,
         // since the variable is inherited by anything started from a Warp shell.
         if tmux.is_none()
@@ -373,6 +391,64 @@ fn valid_tty(tty: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && rest.len() <= 8 && rest.bytes().all(|byte| byte.is_ascii_alphanumeric()))
 }
 
+/// Focuses the block in its session, which makes its window the active one, then asks the Mac app to show that
+/// session, which it may not be showing. That second step is the app's own `session.select` action, so it fails
+/// when no Rex app, or more than one (a Mac and an iPad), is connected; the block is still focused for the next look.
+async fn focus_rex_block(rex: &RexBlock) -> Result<String, String> {
+    if !rex.block.strip_prefix("block:").is_some_and(valid_uuid) {
+        return Err("invalid Rex block".to_owned());
+    }
+    let socket = rex.server.strip_prefix("unix://").or_else(|| rex.server.strip_prefix("unix:")).unwrap_or(&rex.server);
+    check_own_socket(socket)?;
+    let program = rex_cli().ok_or_else(|| "Rex's command-line tool not found".to_owned())?;
+    let program = program.to_str().ok_or_else(|| "Rex's path is not UTF-8".to_owned())?;
+    let (server, block) = (rex.server.as_str(), rex.block.as_str());
+    // `-s` takes a block's full id too, and names the session that holds it.
+    run(program, &["-S", server, "block", "focus", "-s", block, block]).await?;
+    let inspected = run(program, &["-S", server, "block", "inspect", "-s", block, block, "--json"]).await;
+    match inspected.ok().as_deref().and_then(rex_session_of) {
+        Some(session) => {
+            if let Err(error) = run(program, &["-S", server, "do", "session.select", &format!("session_id={session}")]).await {
+                tracing::info!(%error, "cannot ask the Rex app to show the block's session");
+            }
+        }
+        None => tracing::info!("Rex did not say which session holds the block"),
+    }
+    Ok(block.to_owned())
+}
+
+fn rex_cli() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Applications"));
+    [Some(PathBuf::from("/Applications")), home]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(REX_CLI_IN_APP))
+        .find(|path| path.exists())
+}
+
+/// The session in `rex block inspect --json`: the first `session_id` that is one (`session:<uuid>`).
+fn rex_session_of(inspected: &str) -> Option<String> {
+    fn find(value: &serde_json::Value) -> Option<&str> {
+        match value {
+            serde_json::Value::Object(map) => map
+                .get("session_id")
+                .and_then(serde_json::Value::as_str)
+                .filter(|id| id.strip_prefix("session:").is_some_and(valid_uuid))
+                .or_else(|| map.values().find_map(find)),
+            serde_json::Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    find(&serde_json::from_str(inspected).ok()?).map(str::to_owned)
+}
+
+/// `01a10d99-0c06-7795-bf67-798ce4c36a33`: hex digits in groups of 8, 4, 4, 4 and 12.
+fn valid_uuid(id: &str) -> bool {
+    let groups: Vec<&str> = id.split('-').collect();
+    groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, len)| group.len() == len && group.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 /// Switches a tmux client to the session's pane, across sessions and windows, and returns the ttys of the
 /// terminal tab the user sees tmux in, nearest first, as the hook reports them outside tmux. A client already showing the pane's session is preferred, so a
 /// client watching some other session isn't pulled away from it; otherwise the one used most recently.
@@ -477,22 +553,22 @@ fn valid_tmux_pane(pane: &str) -> bool {
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// The socket path comes from the hook; only a socket this user owns is handed to tmux.
+/// The socket path comes from the hook; only a socket this user owns is handed to tmux or Rex.
 #[cfg(unix)]
 fn check_own_socket(socket: &str) -> Result<(), String> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    let metadata = std::fs::metadata(socket).map_err(|error| format!("cannot read tmux socket: {error}"))?;
+    let metadata = std::fs::metadata(socket).map_err(|error| format!("cannot read socket {socket}: {error}"))?;
     let own = metadata.uid() == unsafe { libc::getuid() };
     if socket.starts_with('/') && metadata.file_type().is_socket() && own {
         Ok(())
     } else {
-        Err("not a tmux socket of this user".to_owned())
+        Err(format!("{socket} is not a socket of this user"))
     }
 }
 
 #[cfg(windows)]
 fn check_own_socket(_socket: &str) -> Result<(), String> {
-    Err("no tmux on Windows".to_owned())
+    Err("no Unix sockets on Windows".to_owned())
 }
 
 /// Runs a fixed AppleScript. The first run against an app asks the user for Automation access; until they answer,
@@ -836,7 +912,7 @@ mod tests {
         let source = ActivitySource::Cli {
             agent: "opencode".to_owned(),
             session_id: "ses_1".to_owned(),
-            surface: Surface::Host { bundle_id: "com.apple.Terminal".to_owned(), ttys: Vec::new(), tmux: None, focus_url: None },
+            surface: Surface::Host { bundle_id: "com.apple.Terminal".to_owned(), ttys: Vec::new(), tmux: None, focus_url: None, rex: None },
         };
         let spec = command_for(&source, None).expect("activatable");
         assert_eq!(spec.args, ["-b", "com.apple.Terminal"]);
@@ -859,6 +935,48 @@ mod tests {
     }
 
     #[test]
+    fn the_rex_session_comes_from_the_block_inspection() {
+        let session = "session:01a10cf3-2655-7e48-9b9c-43dd6612bef5";
+        let inspected = format!(r#"{{"block":{{"block_id":"block:01a10d99-0c06-7795-bf67-798ce4c36a33","session_id":"{session}"}}}}"#);
+        assert_eq!(rex_session_of(&inspected).as_deref(), Some(session));
+        for bogus in [r#"{"session_id":"work"}"#, r#"{"session_id":"session:01a10cf3 --all"}"#, "{}", "not json"] {
+            assert_eq!(rex_session_of(bogus), None, "{bogus}");
+        }
+    }
+
+    #[test]
+    fn only_rex_ids_reach_rex() {
+        assert!(valid_uuid("01a10d99-0c06-7795-bf67-798ce4c36a33"));
+        for bogus in ["", "01a10d99", "01a10d99-0c06-7795-bf67-798ce4c36a3z", "01a10d99-0c06-7795-bf67-798ce4c36a33-0", "-S-0c06-7795-bf67-798ce4c36a33"] {
+            assert!(!valid_uuid(bogus), "{bogus}");
+        }
+        let rex = RexBlock { server: "/nonexistent/rex.sock".to_owned(), block: "logs".to_owned() };
+        let refused = tokio::runtime::Builder::new_current_thread().build().unwrap().block_on(focus_rex_block(&rex));
+        assert_eq!(refused, Err("invalid Rex block".to_owned()));
+    }
+
+    #[test]
+    fn a_rex_block_survives_a_state_file_round_trip() {
+        let rex = RexBlock {
+            server: "unix:///Users/me/Library/Caches/rex/server.sock".to_owned(),
+            block: "block:01a10d99-0c06-7795-bf67-798ce4c36a33".to_owned(),
+        };
+        let surface = Surface::from_hook(
+            Some("host"),
+            Some(REX_BUNDLE_ID.to_owned()),
+            None,
+            None,
+            None,
+            RexBlock::from_hook(Some(rex.server.clone()), Some(rex.block.clone())),
+            None,
+            None,
+        );
+        assert_eq!(surface, Surface::Host { bundle_id: REX_BUNDLE_ID.to_owned(), ttys: Vec::new(), tmux: None, focus_url: None, rex: Some(rex) });
+        let json = serde_json::to_string(&surface).unwrap();
+        assert_eq!(serde_json::from_str::<Surface>(&json).unwrap(), surface);
+    }
+
+    #[test]
     fn only_pseudo_terminal_names_are_written_to() {
         assert!(valid_tty("ttys016"));
         for bogus in ["", "tty", "ttys016/../disk0", "disk0", "console", "ttys 1"] {
@@ -868,12 +986,12 @@ mod tests {
 
     #[test]
     fn a_host_tty_survives_a_state_file_round_trip() {
-        let surface = Surface::Host { bundle_id: GHOSTTY_BUNDLE_ID.to_owned(), ttys: vec!["ttys016".to_owned()], tmux: None, focus_url: None };
+        let surface = Surface::Host { bundle_id: GHOSTTY_BUNDLE_ID.to_owned(), ttys: vec!["ttys016".to_owned()], tmux: None, focus_url: None, rex: None };
         let json = serde_json::to_string(&surface).unwrap();
         assert_eq!(serde_json::from_str::<Surface>(&json).unwrap(), surface);
         // State files from before the tty was reported still load.
         let old: Surface = serde_json::from_str(r#"{"surface":"host","bundle_id":"com.mitchellh.ghostty"}"#).unwrap();
-        assert_eq!(old, Surface::Host { bundle_id: GHOSTTY_BUNDLE_ID.to_owned(), ttys: Vec::new(), tmux: None, focus_url: None });
+        assert_eq!(old, Surface::Host { bundle_id: GHOSTTY_BUNDLE_ID.to_owned(), ttys: Vec::new(), tmux: None, focus_url: None, rex: None });
     }
 
     #[test]
@@ -896,7 +1014,7 @@ mod tests {
         let source = ActivitySource::ClaudeCode {
             session_id: "19b63622-e3e0-4cd0-a37e-dc8d71253155".to_owned(),
             cwd: Some("/work/vibe-buddy".to_owned()),
-            surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, bundle_id: "com.mitchellh.ghostty".to_owned() },
+            surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, rex: None, bundle_id: "com.mitchellh.ghostty".to_owned() },
         };
 
         assert!(reported_desktop_session(&source).is_none());
@@ -911,7 +1029,7 @@ mod tests {
             &ActivitySource::ClaudeCode {
                 session_id: "19b63622-e3e0-4cd0-a37e-dc8d71253155".to_owned(),
                 cwd: Some("/work/vibe-buddy".to_owned()),
-                surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, bundle_id: "com.mitchellh.ghostty".to_owned() },
+                surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, rex: None, bundle_id: "com.mitchellh.ghostty".to_owned() },
             },
             None,
         )
@@ -927,7 +1045,7 @@ mod tests {
         let spec = command_for(
             &ActivitySource::Codex {
                 thread_id: "019c6e27-e55b-73d1-87d8-4e01f1f75043".to_owned(),
-                surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, bundle_id: "net.example.SomeNewTerminal".to_owned() },
+                surface: Surface::Host { ttys: Vec::new(), tmux: None, focus_url: None, rex: None, bundle_id: "net.example.SomeNewTerminal".to_owned() },
             },
             None,
         )
@@ -958,7 +1076,7 @@ mod tests {
                 command_for(
                     &ActivitySource::Codex {
                         thread_id: "t".to_owned(),
-                        surface: Surface::Host { bundle_id: bogus.to_owned(), ttys: Vec::new(), tmux: None, focus_url: None },
+                        surface: Surface::Host { bundle_id: bogus.to_owned(), ttys: Vec::new(), tmux: None, focus_url: None, rex: None },
                     },
                     None,
                 )
@@ -971,13 +1089,13 @@ mod tests {
     #[test]
     fn a_host_without_a_bundle_id_has_nowhere_to_go() {
         // The hook says there's a host but gave no target: skip it, rather than fall back to importing the session into the app.
-        assert_eq!(Surface::from_hook(Some("host"), None, None, None, None, None, None), Surface::Headless);
+        assert_eq!(Surface::from_hook(Some("host"), None, None, None, None, None, None, None), Surface::Headless);
     }
 
     #[test]
     fn an_older_hook_keeps_the_desktop_behaviour() {
         // Old hooks and old state files report no surface; back then only the desktop app was supported.
-        assert_eq!(Surface::from_hook(None, None, None, None, None, None, None), Surface::default());
+        assert_eq!(Surface::from_hook(None, None, None, None, None, None, None, None), Surface::default());
         assert!(matches!(Surface::default(), Surface::App { .. }));
     }
 

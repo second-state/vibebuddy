@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::activity::{
     ActivityId, ActivitySource, ActivityStatus, ActivityTracker, card_title, display_title,
-    project_name, Surface, TmuxPane};
+    project_name, RexBlock, Surface, TmuxPane};
 use crate::session_titles::{SessionTitles, git_branch};
 
 /// Prefix on task cards that tells agents apart.
@@ -41,6 +41,10 @@ pub struct CodexHook {
     pub tmux_pane: Option<String>,
     #[serde(default)]
     pub host_focus_url: Option<String>,
+    #[serde(default)]
+    pub rex_server: Option<String>,
+    #[serde(default)]
+    pub rex_block: Option<String>,
     #[serde(default)]
     pub host_pids: Option<Vec<u32>>,
     /// Whether Codex gave the hook a transcript; None from a hook older than this field.
@@ -91,6 +95,7 @@ pub fn apply(
             hook.host_ttys.clone(),
             TmuxPane::from_hook(hook.tmux_socket.clone(), hook.tmux_pane.clone()),
             hook.host_focus_url.clone(),
+            RexBlock::from_hook(hook.rex_server.clone(), hook.rex_block.clone()),
             hook.host_pids.clone(),
             None,
         ),
@@ -174,6 +179,8 @@ mod tests {
             tmux_socket: None,
             tmux_pane: None,
             host_focus_url: None,
+            rex_server: None,
+            rex_block: None,
             host_pids: None,
             has_transcript: None,
             subagent: false,
@@ -195,6 +202,8 @@ mod tests {
             tmux_socket: None,
             tmux_pane: None,
             host_focus_url: None,
+            rex_server: None,
+            rex_block: None,
             host_pids: None,
             has_transcript: None,
             subagent: false,
@@ -215,6 +224,8 @@ mod tests {
             tmux_socket: None,
             tmux_pane: None,
             host_focus_url: None,
+            rex_server: None,
+            rex_block: None,
             host_pids: None,
             has_transcript: None,
             subagent: false,
@@ -266,6 +277,8 @@ mod tests {
             tmux_socket: None,
             tmux_pane: None,
             host_focus_url: None,
+            rex_server: None,
+            rex_block: None,
             host_pids: None,
             has_transcript: None,
             subagent: false,

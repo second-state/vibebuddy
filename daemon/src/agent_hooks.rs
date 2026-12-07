@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vibebuddy_protocol::Event;
 
 use crate::activity::{
-    ActivityId, ActivitySource, ActivityStatus, ActivityTracker, Surface, TmuxPane, card_title, display_title,
+    ActivityId, ActivitySource, ActivityStatus, ActivityTracker, RexBlock, Surface, TmuxPane, card_title, display_title,
     project_name,
 };
 use crate::session_titles::{SessionTitles, git_branch};
@@ -34,6 +34,10 @@ pub struct AgentHook {
     pub tmux_pane: Option<String>,
     #[serde(default)]
     pub host_focus_url: Option<String>,
+    #[serde(default)]
+    pub rex_server: Option<String>,
+    #[serde(default)]
+    pub rex_block: Option<String>,
     #[serde(default)]
     pub host_pids: Option<Vec<u32>>,
 }
@@ -69,6 +73,7 @@ pub fn apply(tracker: &mut ActivityTracker, titles: &mut SessionTitles, hook: Ag
             hook.host_ttys.clone(),
             TmuxPane::from_hook(hook.tmux_socket.clone(), hook.tmux_pane.clone()),
             hook.host_focus_url.clone(),
+            RexBlock::from_hook(hook.rex_server.clone(), hook.rex_block.clone()),
             hook.host_pids.clone(),
             None,
         ),
@@ -177,6 +182,7 @@ mod tests {
                     ttys: vec!["ttys016".to_owned()],
                     tmux: None,
                     focus_url: None,
+                    rex: None,
                 },
             })
         );

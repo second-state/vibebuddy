@@ -18,7 +18,9 @@
 //! A terminal host also gets where in it the session sits, so the daemon can reach the session's own tab.
 //! Normally that is the agent's tty (`ttys016`), the one thing that tells two tabs in the same directory
 //! apart, read from the process table, walking up from the hook in case the agent started it in a session
-//! of its own. Inside tmux that tty belongs to a pane, so the tmux socket and pane are reported instead.
+//! of its own. Inside tmux that tty belongs to a pane, so the tmux socket and pane are reported instead. Rex
+//! runs its terminals on a server of its own, so its ptys name no tab either: there the block (Rex's pane) and
+//! its server are reported, from `REX_BLOCK` and `REX_SERVER`.
 //!
 //! Outside macOS there is no such variable, so the hook reports its ancestor pids instead and leaves
 //! finding their window to the daemon, which asks the compositor (Linux) or the window manager (Windows) when K2
@@ -55,6 +57,8 @@ pub enum Tab {
     /// Warp can't be asked about its tabs, but it hands each session a deeplink back to its pane.
     FocusUrl(String),
     Tmux { socket: String, pane: String },
+    /// A Rex block (`block:<uuid>`) and the local socket of the Rex server that runs it.
+    Rex { server: String, block: String },
 }
 
 pub fn detect(own_bundle_id: &str) -> Surface {
@@ -78,6 +82,11 @@ fn current_tab() -> Option<Tab> {
     if let (Some(tmux), Some(pane)) = (tmux, pane) {
         return tmux_tab(&tmux, &pane);
     }
+    if let (Ok(server), Ok(block)) = (std::env::var("REX_SERVER"), std::env::var("REX_BLOCK"))
+        && let Some(tab) = rex_tab(&server, &block)
+    {
+        return Some(tab);
+    }
     if let Some(url) = std::env::var("WARP_FOCUS_URL").ok().filter(|url| valid_focus_url(url)) {
         return Some(Tab::FocusUrl(url));
     }
@@ -92,6 +101,22 @@ fn valid_focus_url(url: &str) -> bool {
     ["warp", "warppreview", "warpdev", "warplocal", "warposs"].contains(&scheme)
         && session.len() == 32
         && session.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A block id is `block:` and a UUID. Only a server on a local socket is passed on, as a path, `unix://<path>` or
+/// `unix:<path>`: one reached over SSH or Tailscale runs the agent on another machine, whose terminal K2 can't reach.
+fn rex_tab(server: &str, block: &str) -> Option<Tab> {
+    let valid_block = block.strip_prefix("block:").is_some_and(valid_uuid);
+    let path = server.strip_prefix("unix://").or_else(|| server.strip_prefix("unix:")).unwrap_or(server);
+    let valid_server = path.starts_with('/') && path.len() <= 1024 && !path.chars().any(char::is_control);
+    (valid_block && valid_server).then(|| Tab::Rex { server: server.to_owned(), block: block.to_owned() })
+}
+
+/// `01a10d99-0c06-7795-bf67-798ce4c36a33`: hex digits in groups of 8, 4, 4, 4 and 12.
+fn valid_uuid(id: &str) -> bool {
+    let groups: Vec<&str> = id.split('-').collect();
+    groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, len)| group.len() == len && group.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
 /// `$TMUX` is `<socket>,<server pid>,<session index>`; the socket path itself may hold commas.
@@ -287,6 +312,10 @@ pub fn write_into(payload: &mut Map<String, Value>, surface: &Surface) {
                     payload.insert("tmux_socket".to_owned(), Value::String(socket.clone()));
                     payload.insert("tmux_pane".to_owned(), Value::String(pane.clone()));
                 }
+                Some(Tab::Rex { server, block }) => {
+                    payload.insert("rex_server".to_owned(), Value::String(server.clone()));
+                    payload.insert("rex_block".to_owned(), Value::String(block.clone()));
+                }
                 None => {}
             }
             "host"
@@ -363,6 +392,36 @@ mod tests {
         assert_eq!(payload["tmux_socket"], "/tmp/tmux-502/default");
         assert_eq!(payload["tmux_pane"], "%3");
         assert!(!payload.contains_key("host_ttys"));
+    }
+
+    #[test]
+    fn a_rex_block_goes_into_the_payload_instead_of_a_tty() {
+        let block = "block:01a10d99-0c06-7795-bf67-798ce4c36a33";
+        let tab = rex_tab("unix:///Users/me/Library/Caches/rex/server.sock", block);
+        let mut payload = Map::new();
+        write_into(&mut payload, &Surface::Host("com.superlogical.rex".to_owned(), tab));
+        assert_eq!(payload["rex_server"], "unix:///Users/me/Library/Caches/rex/server.sock");
+        assert_eq!(payload["rex_block"], block);
+        assert!(!payload.contains_key("host_ttys"));
+        assert!(rex_tab("/tmp/rex/server.sock", block).is_some());
+        assert!(rex_tab("unix:/tmp/rex/server.sock", block).is_some());
+    }
+
+    #[test]
+    fn only_a_local_rex_block_is_passed_on() {
+        let block = "block:01a10d99-0c06-7795-bf67-798ce4c36a33";
+        for (server, block) in [
+            ("ssh://devbox", block),
+            ("studio", block),
+            ("unix://relative/server.sock", block),
+            ("/tmp/rex.sock\nx", block),
+            ("/tmp/rex.sock", "block:01a10d99"),
+            ("/tmp/rex.sock", "session:01a10d99-0c06-7795-bf67-798ce4c36a33"),
+            ("/tmp/rex.sock", "block:01a10d99-0c06-7795-bf67-798ce4c36a3z"),
+            ("/tmp/rex.sock", "logs"),
+        ] {
+            assert_eq!(rex_tab(server, block), None, "{server} {block}");
+        }
     }
 
     #[cfg(target_os = "macos")]

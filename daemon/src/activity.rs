@@ -61,6 +61,9 @@ pub enum Surface {
         /// Warp's deeplink back to the session's pane (`warp://session/<id>`), from `WARP_FOCUS_URL`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         focus_url: Option<String>,
+        /// Rex runs its terminals on a server, so its ptys name no tab; the block is focused through that server.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rex: Option<RexBlock>,
     },
     /// No host app: SSH, daemons, sessions started by launchd. K2 has nowhere to go.
     Headless,
@@ -87,6 +90,20 @@ impl TmuxPane {
     }
 }
 
+/// A Rex block (`block:<uuid>`, Rex's pane) and the address of the server that runs it, as the hook read them from
+/// `$REX_BLOCK` and `$REX_SERVER`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct RexBlock {
+    pub server: String,
+    pub block: String,
+}
+
+impl RexBlock {
+    pub fn from_hook(server: Option<String>, block: Option<String>) -> Option<Self> {
+        Some(Self { server: server?, block: block? })
+    }
+}
+
 impl Default for Surface {
     /// Old state files were written by versions that only supported desktop apps; read them back as App to keep the old behavior.
     fn default() -> Self {
@@ -96,19 +113,21 @@ impl Default for Surface {
 
 impl Surface {
     /// Combine the flat fields reported by the hook into a surface.
+    #[allow(clippy::too_many_arguments)]
     pub fn from_hook(
         kind: Option<&str>,
         host_bundle_id: Option<String>,
         host_ttys: Option<Vec<String>>,
         tmux: Option<TmuxPane>,
         focus_url: Option<String>,
+        rex: Option<RexBlock>,
         host_pids: Option<Vec<u32>>,
         desktop_session_id: Option<String>,
     ) -> Self {
         match kind {
             // Claims a host but gave no bundle id: nowhere to go, and falling back to App would jump to the wrong place.
             Some("host") => match host_bundle_id {
-                Some(bundle_id) => Self::Host { bundle_id, ttys: host_ttys.unwrap_or_default(), tmux, focus_url },
+                Some(bundle_id) => Self::Host { bundle_id, ttys: host_ttys.unwrap_or_default(), tmux, focus_url, rex },
                 None => Self::Headless,
             },
             Some("headless") => Self::Headless,
@@ -1298,6 +1317,7 @@ mod tests {
                     ttys: vec![],
                     tmux: None,
                     focus_url: None,
+                    rex: None,
                 },
             },
         );
