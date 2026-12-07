@@ -37,6 +37,13 @@ struct KorekoreAgentsPage: View {
                         }
                     }
                 }
+                // Shown whatever is installed: the rows above are only the terminals that need Automation access, and
+                // a terminal missing from them still gets its window back.
+                Text("K2 takes you back to any terminal a session runs in. In Ghostty, iTerm2, Terminal, Warp and Rex, and inside tmux, it goes straight to the session's tab.")
+                    .font(.rounded(12, weight: 400))
+                    .foregroundStyle(Theme.Colors.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
             .padding(.bottom, Theme.Sticker.sm + 4)
         }
