@@ -354,7 +354,13 @@ impl crate::App {
         .spacing(10)
         .align_y(Alignment::End);
         let agents = rows(self.agents.iter().map(|setup| self.agent_row(setup)));
-        page(column![privacy].push(self.plan_panel()).push(agents).spacing(14))
+        // Where K2 lands, which differs from the Mac: there is no Automation access to ask for here.
+        let k2 = small(if cfg!(windows) {
+            tr("K2 takes you back to the window a session runs in: Windows Terminal, the console or the editor. It can't pick the tab.", &[])
+        } else {
+            tr("On Hyprland, K2 takes you back to the window a session runs in; inside tmux it first switches to the session's pane.", &[])
+        });
+        page(column![privacy].push(self.plan_panel()).push(agents).push(k2).spacing(14))
     }
 
     fn agent_row<'a>(&'a self, setup: &'a agents::Setup) -> Element<'a, Message> {

@@ -63,6 +63,8 @@ Pomodoro runs entirely on the box: its timer and today's tally keep going withou
 
 After that VibeBuddy lives in the menu bar as Kore; open the app again any time to bring up Settings. Click Kore for a panel that tells you whether the box is online, which mode it's in and how much got done today. Settings has a sidebar with six pages: Character (who the buddy is, and the volume), Agents, Conversation (voice commands), Device (firmware updates, screenshots), General (including the interface language) and Advanced. Firmware is released on its own: when a newer one the app can run is out, VibeBuddy downloads it and Settings → Device offers to update the box, which you confirm.
 
+K2 takes you back to where a session runs: the agent's own app, or any terminal or editor it runs in. In Ghostty, iTerm2 and Terminal it goes straight to the session's tab once you let VibeBuddy control that terminal (Settings → Agents asks for it); in Warp and Rex, and inside tmux in any terminal, it does so with nothing to allow. A session over SSH has no window to go back to.
+
 If a release isn't signed yet, macOS blocks the first launch; allow it under System Settings → Privacy & Security.
 
 ### Linux (experimental)

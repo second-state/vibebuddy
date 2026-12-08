@@ -326,6 +326,9 @@
 "I only pass along session IDs, event names and folders, never your prompts or replies. One connect covers the app and the terminal." = "我只转发会话 ID、事件名和文件夹，从不转发你的提示词和回复。接入一次，桌面 App 和终端都生效。";
 "Joining %@…" = "正在加入 %@…";
 "K2 jumps straight to the tab a session runs in" = "按 K2 直接跳到会话所在的标签页";
+"K2 takes you back to any terminal a session runs in. In Ghostty, iTerm2, Terminal, Warp and Rex, and inside tmux, it goes straight to the session's tab." = "按 K2 能回到会话所在的任何终端；在 Ghostty、iTerm2、Terminal、Warp 和 Rex 里，以及 tmux 中，会直接跳到会话所在的标签页。";
+"K2 takes you back to the window a session runs in: Windows Terminal, the console or the editor. It can't pick the tab." = "按 K2 会回到会话所在的窗口：Windows Terminal、控制台或编辑器，但分不出标签页。";
+"On Hyprland, K2 takes you back to the window a session runs in; inside tmux it first switches to the session's pane." = "在 Hyprland 上，按 K2 会回到会话所在的窗口；在 tmux 里会先切到会话所在的 pane。";
 "Loading the conversation…" = "正在读取对话…";
 "Logs" = "日志";
 "Not checked" = "尚未检查";
