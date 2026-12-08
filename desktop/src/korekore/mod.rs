@@ -50,41 +50,83 @@ impl Sprite {
     /// The sprite in gray, as CSS `grayscale(1) brightness(b)` draws it: each colour's luminance (Rec. 709
     /// weights), scaled by `brightness`. The canvas grays Kore this way when the box has no link.
     pub fn grayed(&self, brightness: f32) -> GraySprite {
-        let palette = self
-            .palette
-            .iter()
-            .map(|&rgb| {
-                let (r, g, b) = ((rgb >> 16 & 0xFF) as f32, (rgb >> 8 & 0xFF) as f32, (rgb & 0xFF) as f32);
-                let level = ((0.2126 * r + 0.7152 * g + 0.0722 * b) * brightness).round().clamp(0.0, 255.0) as u32;
-                level << 16 | level << 8 | level
-            })
-            .collect();
-        GraySprite { width: self.width, height: self.height, palette, pixels: self.pixels }
+        GraySprite { width: self.width, height: self.height, palette: self.palette, pixels: self.pixels, brightness }
     }
 
     /// An image of the sprite at `scale` whole times its size; show it at that size, so nothing resamples it.
     pub fn handle(&self, scale: u32, tint: Option<u32>) -> image::Handle {
-        image::Handle::from_rgba(self.width * scale, self.height * scale, self.rgba(scale, tint))
+        handle(self.width, self.height, self.palette, None, self.pixels, scale, tint)
     }
 }
 
-/// A sprite with its palette grayed; drawn like any other.
+/// A sprite with its palette grayed; drawn like any other. It keeps the sprite's own palette and grays it only
+/// when its picture is made, so asking for the handle again allocates nothing.
 pub struct GraySprite {
     width: u32,
     height: u32,
-    palette: Vec<u32>,
+    palette: &'static [u32],
     pixels: &'static [u8],
+    brightness: f32,
 }
 
 impl GraySprite {
     pub fn rgba(&self, scale: u32) -> Vec<u8> {
-        rgba(self.width, self.height, &self.palette, self.pixels, scale, None)
+        rgba(self.width, self.height, &gray(self.palette, self.brightness), self.pixels, scale, None)
     }
 
     pub fn handle(&self, scale: u32, tint: Option<u32>) -> image::Handle {
-        let bytes = rgba(self.width, self.height, &self.palette, self.pixels, scale, tint);
-        image::Handle::from_rgba(self.width * scale, self.height * scale, bytes)
+        handle(self.width, self.height, self.palette, Some(self.brightness), self.pixels, scale, tint)
     }
+}
+
+fn gray(palette: &[u32], brightness: f32) -> Vec<u32> {
+    palette
+        .iter()
+        .map(|&rgb| {
+            let (r, g, b) = ((rgb >> 16 & 0xFF) as f32, (rgb >> 8 & 0xFF) as f32, (rgb & 0xFF) as f32);
+            let level = ((0.2126 * r + 0.7152 * g + 0.0722 * b) * brightness).round().clamp(0.0, 255.0) as u32;
+            level << 16 | level << 8 | level
+        })
+        .collect()
+}
+
+/// The same handle each time for the same picture. The views call `handle` every time they are built, and a new
+/// handle is a new image to the renderer: laying the page out copies it into the renderer's cache, and the copy goes
+/// only once a frame is drawn. A minimized window draws no frames, yet the Character page's decoration previews
+/// rebuild it about seven times a second, so on Windows a minimized Settings window grew by about half a megabyte a
+/// second until it was shown again. Nothing is ever dropped from here: it stays small only because every caller passes
+/// a static sprite at a fixed scale, plain or grayed at a fixed brightness, with no tint. A scale, brightness or tint
+/// that changes as it animates would add a picture each frame, and would need another way to keep its handle.
+fn handle(
+    width: u32,
+    height: u32,
+    palette: &'static [u32],
+    gray_brightness: Option<f32>,
+    pixels: &'static [u8],
+    scale: u32,
+    tint: Option<u32>,
+) -> image::Handle {
+    // Pixels, width, palette, gray brightness (as bits), scale, tint.
+    type Key = (usize, u32, usize, Option<u32>, u32, Option<u32>);
+    thread_local! {
+        static HANDLES: std::cell::RefCell<std::collections::HashMap<Key, image::Handle>> = Default::default();
+    }
+    // The pixels and palette are statics, so their addresses tell them apart without copying them. Two sprites share
+    // pixels only if their bytes are the same, and then the width settles the height.
+    let key = (pixels.as_ptr() as usize, width, palette.as_ptr() as usize, gray_brightness.map(f32::to_bits), scale, tint);
+    HANDLES.with(|handles| {
+        handles
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let bytes = match gray_brightness {
+                    None => rgba(width, height, palette, pixels, scale, tint),
+                    Some(brightness) => rgba(width, height, &gray(palette, brightness), pixels, scale, tint),
+                };
+                image::Handle::from_rgba(width * scale, height * scale, bytes)
+            })
+            .clone()
+    })
 }
 
 fn rgba(width: u32, height: u32, palette: &[u32], pixels: &[u8], scale: u32, tint: Option<u32>) -> Vec<u8> {
@@ -326,6 +368,20 @@ mod tests {
         let rgba = tag.rgba(1, Some(0xE2466F));
         assert!(rgba.chunks(4).all(|pixel| pixel == [0; 4] || pixel == [0xE2, 0x46, 0x6F, 0xFF]));
         assert!(rgba.chunks(4).any(|pixel| pixel[3] == 0xFF));
+    }
+
+    #[test]
+    fn a_sprite_gives_the_same_image_each_time_it_is_drawn() {
+        let kore = &sprites::KORE_NORMAL;
+        // The renderer caches an image by its id: a new id each build would be a new copy each build.
+        assert_eq!(kore.handle(2, None).id(), kore.handle(2, None).id());
+        assert_eq!(kore.grayed(0.75).handle(2, None).id(), kore.grayed(0.75).handle(2, None).id());
+        // Different pictures stay different.
+        assert_ne!(kore.handle(2, None).id(), kore.handle(3, None).id());
+        assert_ne!(kore.handle(2, None).id(), kore.grayed(0.75).handle(2, None).id());
+        assert_ne!(kore.grayed(0.75).handle(2, None).id(), kore.grayed(0.5).handle(2, None).id());
+        assert_ne!(kore.handle(2, None).id(), kore.handle(2, Some(0xE2466F)).id());
+        assert_ne!(kore.handle(2, None).id(), sprites::KORE_SAD.handle(2, None).id());
     }
 
     #[test]
