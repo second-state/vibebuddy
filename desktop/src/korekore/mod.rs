@@ -90,7 +90,9 @@ impl GraySprite {
 /// handle is a new image to the renderer: laying the page out copies it into the renderer's cache, and the copy goes
 /// only once a frame is drawn. A minimized window draws no frames, yet the Character page's decoration previews
 /// rebuild it about seven times a second, so on Windows a minimized Settings window grew by about half a megabyte a
-/// second until it was shown again. There are only so many sprites, scales and tints, so this never grows past them.
+/// second until it was shown again. Nothing is ever dropped from here: it stays small only because every caller passes
+/// a static sprite at a fixed scale, plain or grayed at a fixed brightness, with no tint. A scale, brightness or tint
+/// that changes as it animates would add a picture each frame, and would need another way to keep its handle.
 fn handle(width: u32, height: u32, palette: &[u32], pixels: &'static [u8], scale: u32, tint: Option<u32>) -> image::Handle {
     type Key = (usize, usize, u32, u32, Vec<u32>, u32, Option<u32>);
     thread_local! {
