@@ -64,7 +64,7 @@ impl Sprite {
 
     /// An image of the sprite at `scale` whole times its size; show it at that size, so nothing resamples it.
     pub fn handle(&self, scale: u32, tint: Option<u32>) -> image::Handle {
-        image::Handle::from_rgba(self.width * scale, self.height * scale, self.rgba(scale, tint))
+        handle(self.width, self.height, self.palette, self.pixels, scale, tint)
     }
 }
 
@@ -82,9 +82,29 @@ impl GraySprite {
     }
 
     pub fn handle(&self, scale: u32, tint: Option<u32>) -> image::Handle {
-        let bytes = rgba(self.width, self.height, &self.palette, self.pixels, scale, tint);
-        image::Handle::from_rgba(self.width * scale, self.height * scale, bytes)
+        handle(self.width, self.height, &self.palette, self.pixels, scale, tint)
     }
+}
+
+/// The same handle each time for the same picture. The views call `handle` every time they are built, and a new
+/// handle is a new image to the renderer: laying the page out copies it into the renderer's cache, and the copy goes
+/// only once a frame is drawn. A minimized window draws no frames, yet the Character page's decoration previews
+/// rebuild it about seven times a second, so on Windows a minimized Settings window grew by about half a megabyte a
+/// second until it was shown again. There are only so many sprites, scales and tints, so this never grows past them.
+fn handle(width: u32, height: u32, palette: &[u32], pixels: &'static [u8], scale: u32, tint: Option<u32>) -> image::Handle {
+    type Key = (usize, usize, u32, u32, Vec<u32>, u32, Option<u32>);
+    thread_local! {
+        static HANDLES: std::cell::RefCell<std::collections::HashMap<Key, image::Handle>> = Default::default();
+    }
+    // The pixels are a static, so where they are tells the sprites apart; the palette tells a grayed one from its colours.
+    let key = (pixels.as_ptr() as usize, pixels.len(), width, height, palette.to_vec(), scale, tint);
+    HANDLES.with(|handles| {
+        handles
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| image::Handle::from_rgba(width * scale, height * scale, rgba(width, height, palette, pixels, scale, tint)))
+            .clone()
+    })
 }
 
 fn rgba(width: u32, height: u32, palette: &[u32], pixels: &[u8], scale: u32, tint: Option<u32>) -> Vec<u8> {
@@ -326,6 +346,19 @@ mod tests {
         let rgba = tag.rgba(1, Some(0xE2466F));
         assert!(rgba.chunks(4).all(|pixel| pixel == [0; 4] || pixel == [0xE2, 0x46, 0x6F, 0xFF]));
         assert!(rgba.chunks(4).any(|pixel| pixel[3] == 0xFF));
+    }
+
+    #[test]
+    fn a_sprite_gives_the_same_image_each_time_it_is_drawn() {
+        let kore = &sprites::KORE_NORMAL;
+        // The renderer caches an image by its id: a new id each build would be a new copy each build.
+        assert_eq!(kore.handle(2, None).id(), kore.handle(2, None).id());
+        assert_eq!(kore.grayed(0.75).handle(2, None).id(), kore.grayed(0.75).handle(2, None).id());
+        // Different pictures stay different.
+        assert_ne!(kore.handle(2, None).id(), kore.handle(3, None).id());
+        assert_ne!(kore.handle(2, None).id(), kore.grayed(0.75).handle(2, None).id());
+        assert_ne!(kore.handle(2, None).id(), kore.handle(2, Some(0xE2466F)).id());
+        assert_ne!(kore.handle(2, None).id(), sprites::KORE_SAD.handle(2, None).id());
     }
 
     #[test]
