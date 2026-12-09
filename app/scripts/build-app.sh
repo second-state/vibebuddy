@@ -58,7 +58,12 @@ if [[ -z "${SDKROOT:-}" && "$(xcode-select -p 2>/dev/null)" == "${clt}" \
     export SDKROOT="${clt}/SDKs/MacOSX26.sdk"
     echo "Command Line Tools lack the SwiftUIMacros plugin; using ${SDKROOT}"
 fi
-swift_args=(--package-path "${app_dir}" -c "$([[ ${debug} -eq 1 ]] && echo debug || echo release)" --arch "${arch}")
+# A cross build gets its own scratch directory. Sharing .build with this Mac's builds made Swift 6.1 (CI's Xcode 16.4)
+# reuse the other architecture's build description, and MakeAppIcon then failed with "No target named
+# 'MakeAppIcon-arm64-apple-macosx15.0-release.exe' in build description".
+scratch="${app_dir}/.build"
+[[ "${arch}" == "$(uname -m)" ]] || scratch="${app_dir}/.build/cross-${arch}"
+swift_args=(--package-path "${app_dir}" --scratch-path "${scratch}" -c "$([[ ${debug} -eq 1 ]] && echo debug || echo release)" --arch "${arch}")
 swift build "${swift_args[@]}" --product VibeBuddy
 swift_bin="$(swift build "${swift_args[@]}" --show-bin-path)/VibeBuddy"
 
@@ -77,7 +82,7 @@ else
 fi
 
 echo "== Sparkle"
-ditto "${app_dir}/.build/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" \
+ditto "${scratch}/artifacts/sparkle/Sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" \
     "${contents}/Frameworks/Sparkle.framework"
 cp "${swift_bin}" "${contents}/MacOS/VibeBuddy"
 # UI copy is keyed in English; each lproj holds one language's table, and macOS
@@ -124,7 +129,7 @@ done
 echo "== Licenses and corresponding source"
 python3 "${repo_root}/tools/package-licenses.py" "${contents}/Resources" "${rust_target}"
 # Sparkle ships inside the bundle, with the notices of what it bundles in turn in its own LICENSE.
-cp "${app_dir}/.build/checkouts/Sparkle/LICENSE" "${contents}/Resources/licenses/THIRD-PARTY-SPARKLE.txt"
+cp "${scratch}/checkouts/Sparkle/LICENSE" "${contents}/Resources/licenses/THIRD-PARTY-SPARKLE.txt"
 
 # Login items and notifications key on the bundle's identity, so an unsigned bundle looks like a new app after every change. Locally we sign ad hoc;
 # for releases CI passes a Developer ID in CODESIGN_IDENTITY, and notarization requires the hardened runtime

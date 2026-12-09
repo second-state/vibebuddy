@@ -6942,3 +6942,15 @@ dependencies = [
  "syn 3.0.5",
  "winnow 1.0.4",
 ]
+
+[[patch.unused]]
+name = "qapp"
+version = "0.3.0"
+
+[[patch.unused]]
+name = "qfull"
+version = "0.3.0"
+
+[[patch.unused]]
+name = "qtypes"
+version = "0.3.0"
