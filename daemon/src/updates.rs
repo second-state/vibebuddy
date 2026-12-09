@@ -41,6 +41,7 @@ pub fn enabled_by_default() -> bool {
 pub fn platform() -> Option<&'static str> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Some("macos-arm64"),
+        ("macos", "x86_64") => Some("macos-x86_64"),
         ("linux", "x86_64") => Some("linux-x86_64"),
         ("windows", "x86_64") => Some("windows-x86_64"),
         _ => None,

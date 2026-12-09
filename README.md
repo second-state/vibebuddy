@@ -47,12 +47,12 @@ Pomodoro runs entirely on the box: its timer and today's tally keep going withou
 ## What you need
 
 - **The box:** a VibeBuddy (ESP32-S3, 16 MB flash, 8 MB PSRAM), with LCD, speaker and three buttons. One USB-C cable powers it, flashes it and carries events. [Order one](https://vibekeys.dev/vibebuddy.html?utm_source=github&utm_medium=readme&utm_campaign=vibe-buddy-launch) that ships assembled and flashed, or see [`docs/hardware.md`](docs/hardware.md) to build your own.
-- **A Mac** with Apple silicon and macOS 14 or later, or a Linux or Windows machine (experimental, see below).
+- **A Mac** (Apple silicon or Intel) with macOS 14 or later, or a Linux or Windows machine (experimental, see below).
 - **At least one agent:** Codex or Claude Code. GitHub Actions support uses the `gh` CLI you're already signed in to.
 
 ## Getting started
 
-1. Install with Homebrew: `brew install --cask second-state/tap/vibebuddy`. Or download `VibeBuddy-<version>-arm64.dmg` from the [latest release](https://github.com/second-state/vibebuddy/releases/latest) and drag VibeBuddy to Applications. Either way the app then updates itself.
+1. Install with Homebrew: `brew install --cask second-state/tap/vibebuddy`. Or download the DMG from the [latest release](https://github.com/second-state/vibebuddy/releases/latest) (`VibeBuddy-<version>-arm64.dmg` for Apple silicon, `VibeBuddy-<version>-x86_64.dmg` for Intel) and drag VibeBuddy to Applications. Either way the app then updates itself.
 2. Plug the box into the Mac.
 3. Open VibeBuddy. First-run setup walks you through:
    - finding the box (it blinks so you know it's the right one), and updating its firmware if a newer one is out;
@@ -156,7 +156,7 @@ See [`docs/protocol.md`](docs/protocol.md) for the events.
 The App and the box's firmware are released separately, and VibeBuddy looks for new versions of both ([ADR-0010](docs/adr/0010-firmware-and-app-release-separately-behind-an-update-manifest.md)). Apart from the Relay (next section), this is the only time it contacts anything on the internet:
 
 - **When**: when it starts, once a day, and when you click Check now in Settings → General.
-- **What it sends**: your platform (`macos-arm64`, `linux-x86_64` or `windows-x86_64`), the App's version and the box's firmware version. Nothing else: no ID, no hook data, nothing about your agents or projects. On the Mac, Sparkle also fetches the App's update feed, sending the usual User-Agent with the App's name and version; its system profiling stays off.
+- **What it sends**: your platform (`macos-arm64`, `macos-x86_64`, `linux-x86_64` or `windows-x86_64`), the App's version and the box's firmware version. Nothing else: no ID, no hook data, nothing about your agents or projects. On the Mac, Sparkle also fetches the App's update feed, sending the usual User-Agent with the App's name and version; its system profiling stays off.
 - **Where**: a signed list of releases at `https://updates.korekore.ai/vibebuddy/manifest.json` (and Sparkle's `appcast.xml` next to it), served by Cloudflare. The downloads themselves come from GitHub Releases.
 - **What happens**: nothing is installed without you. A new App opens Sparkle's window on the Mac, where you can install, wait or skip; on Linux and Windows, General says how to upgrade. Newer firmware is downloaded and checked in the background, then Settings → Device offers it with a button.
 - **Turning it off**: Settings → General → Check for updates. Builds from source have it off by default; the builds on the Releases page have it on.
@@ -275,7 +275,7 @@ When sending through the box's CH343 UART bridge, the daemon writes in line-rate
 
 ### Releases
 
-CI builds releases. The App and the firmware release separately (ADR-0010). [`release-app`](.github/workflows/release-app.yml) builds the Mac app on an Apple silicon runner (packed into a DMG with `app/scripts/make-dmg.sh`) the Linux tarball on Ubuntu 22.04 (`packaging/linux/make-tarball.sh`) and the Windows installer with Inno Setup (`packaging/windows/make-installer.sh`), testing on each.
+CI builds releases. The App and the firmware release separately (ADR-0010). [`release-app`](.github/workflows/release-app.yml) builds the Mac app on an Apple silicon runner, once for Apple silicon and once for Intel (each packed into a DMG with `app/scripts/make-dmg.sh`), the Linux tarball on Ubuntu 22.04 (`packaging/linux/make-tarball.sh`) and the Windows installer with Inno Setup (`packaging/windows/make-installer.sh`), testing on each.
 
 - Commits on main that touch what goes into the packages (`app/`, `daemon/`, `desktop/`, `hook/`, `protocol/`, `voices/`, `packaging/`) only produce test artifacts kept for 7 days.
 - A `vX.Y.Z` tag notarizes the app and publishes one GitHub Release with the DMG, the Linux tarball and the Windows installer. The tag must match `version` in `Cargo.toml`, or the build fails.
@@ -284,11 +284,11 @@ CI builds releases. The App and the firmware release separately (ADR-0010). [`re
 - [`release-firmware`](.github/workflows/release-firmware.yml) builds the firmware on Linux. A `firmware-vX.Y.Z` tag publishes its own Release, never marked latest, with `VibeBuddy-firmware-vX.Y.Z.zip`: the three images, `build.txt`, `version.txt` and the firmware's license notices. That zip is what the daemon downloads, and anyone can flash it from Settings → Device → Flash from file…. The tag must match `version` in `firmware-rs/device/Cargo.toml`.
 - Before a firmware release, write `docs/releases/firmware-vX.Y.Z.md`: front matter naming the oldest App it runs with (`min_app: 0.4.0` between two `---` lines), then what it does. `just release-firmware 0.3.3` checks that file, bumps the version, commits, tags and pushes.
 - Releasing the App and the firmware together: commit both sets of notes before either tag. Each release's manifest job checks out its own tag and needs notes for every published release, so a firmware Release whose notes came after the App's tag fails the App's manifest (v0.4.1 did; rerun `update-manifest` by hand from main to recover).
-- Builds are arm64 for the Mac and x86_64 for Linux and Windows. The Windows installer isn't code-signed yet. The AUR package isn't published yet (see above): its source in `packaging/aur/` is still at 0.3.2, and nothing needs updating there after a release until it is. The Homebrew cask in [second-state/homebrew-tap](https://github.com/second-state/homebrew-tap) follows new releases on its own within the hour.
+- Builds are arm64 and x86_64 (two DMGs) for the Mac, and x86_64 for Linux and Windows. The Windows installer isn't code-signed yet. The AUR package isn't published yet (see above): its source in `packaging/aur/` is still at 0.3.2, and nothing needs updating there after a release until it is. The Homebrew cask in [second-state/homebrew-tap](https://github.com/second-state/homebrew-tap) follows new releases on its own within the hour.
 
 With the five signing secrets set on the repository, releases are signed with a Developer ID and notarized, so they open straight after download. Without them the build falls back to ad-hoc signing, and the first launch has to be allowed under Privacy & Security. [`tools/setup-release-signing.sh`](tools/setup-release-signing.sh) sets the secrets up: it walks you through requesting the certificate, packing the p12 and creating an app-specific password, then checks each one before writing it to GitHub.
 
-After each release, [`update-manifest`](.github/workflows/update-manifest.yml) rebuilds the signed update manifest (ADR-0010) from every published release: the latest App per platform, every firmware with the oldest App it runs with, and `min_supported_app` from `Cargo.toml`. It also writes Sparkle's appcast for the Mac App, with the published DMG (checked against the manifest's sha256) signed by a second key. [`tools/setup-update-signing.sh`](tools/setup-update-signing.sh) creates both keys once. The private halves go to the `MANIFEST_SIGNING_KEY` and `SPARKLE_SIGNING_KEY` secrets and `~/.vibebuddy-signing`; the public halves go to `manifest/manifest-key.pub`, which the daemon trusts, and `app/sparkle-key.pub`, which `build-app.sh` writes into the App's `SUPublicEDKey`.
+After each release, [`update-manifest`](.github/workflows/update-manifest.yml) rebuilds the signed update manifest (ADR-0010) from every published release: the latest App per platform, every firmware with the oldest App it runs with, and `min_supported_app` from `Cargo.toml`. It also writes Sparkle's appcasts for the Mac App, `appcast.xml` for Apple silicon and `appcast-x86_64.xml` for Intel, each with the published DMG (checked against the manifest's sha256) signed by a second key. Each build reads only its own architecture's appcast, so an Intel App never installs the arm64 DMG. [`tools/setup-update-signing.sh`](tools/setup-update-signing.sh) creates both keys once. The private halves go to the `MANIFEST_SIGNING_KEY` and `SPARKLE_SIGNING_KEY` secrets and `~/.vibebuddy-signing`; the public halves go to `manifest/manifest-key.pub`, which the daemon trusts, and `app/sparkle-key.pub`, which `build-app.sh` writes into the App's `SUPublicEDKey`.
 
 ## License
 

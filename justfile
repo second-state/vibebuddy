@@ -43,7 +43,7 @@ install:
 
 # Build the app and package it as a DMG
 dmg: app
-    app/scripts/make-dmg.sh "app/build/VibeBuddy-$(git describe --tags --always --dirty)-arm64.dmg"
+    app/scripts/make-dmg.sh "app/build/VibeBuddy-$(git describe --tags --always --dirty)-$(uname -m).dmg"
 
 # Screenshot the device: just screenshot /dev/cu.usbmodemXXXX out.png
 screenshot port out:

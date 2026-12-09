@@ -7,7 +7,13 @@ import Sparkle
 @MainActor
 final class Updater: NSObject, SPUUpdaterDelegate {
     /// Where the appcast lives, next to the update manifest; `VIBEBUDDY_APPCAST_URL` overrides it for testing.
+    /// Apple silicon and Intel ship as separate DMGs, each with its own appcast, so an Intel App never installs the
+    /// arm64 build (FEEDS in manifest/src/appcast.rs).
+    #if arch(x86_64)
+    private nonisolated static let appcastURL: String? = "https://updates.korekore.ai/vibebuddy/appcast-x86_64.xml"
+    #else
     private nonisolated static let appcastURL: String? = "https://updates.korekore.ai/vibebuddy/appcast.xml"
+    #endif
 
     private nonisolated static var feed: String? {
         ProcessInfo.processInfo.environment["VIBEBUDDY_APPCAST_URL"].flatMap { $0.isEmpty ? nil : $0 } ?? appcastURL

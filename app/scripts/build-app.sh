@@ -2,8 +2,10 @@
 # Assembles VibeBuddy.app: the two Rust helpers, the Swift app with Sparkle, and the Character packs. Firmware isn't bundled: it is
 # released on its own and the daemon downloads it (ADR-0010).
 #
-# Usage: app/scripts/build-app.sh [--debug] [--install]
+# Usage: app/scripts/build-app.sh [--debug] [--install] [--arch arm64|x86_64]
 #   --debug    Swift uses the debug configuration.
+#   --arch     The CPU the app is built for: arm64 (Apple silicon) or x86_64 (Intel). Defaults to this Mac's.
+#              Releases ship one DMG per architecture, each with its own appcast (Updater.swift).
 #   --install  Copy the result to /Applications and launch it from there. The app you use day to day must live there:
 #              a worktree's build directory can be deleted at any time, and the login item and hooks point into it,
 #              so after the next reboot nothing is left (this happened once on 2026-09-17).
@@ -13,13 +15,21 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 app_dir="${repo_root}/app"
 debug=0
 install=0
-for arg in "$@"; do
-    case "${arg}" in
+arch="$(uname -m)"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
         --debug) debug=1 ;;
         --install) install=1 ;;
-        *) echo "unknown argument: ${arg}" >&2; exit 2 ;;
+        --arch) arch="${2:?--arch needs arm64 or x86_64}"; shift ;;
+        *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
+    shift
 done
+case "${arch}" in
+    arm64) rust_target="aarch64-apple-darwin" ;;
+    x86_64) rust_target="x86_64-apple-darwin" ;;
+    *) echo "unknown architecture: ${arch}" >&2; exit 2 ;;
+esac
 
 # The semantic version comes from the Cargo workspace version (the repo had no tags yet, so git describe is just a hash);
 # the build number is the git description. The app's About shows both; the heartbeat carries only the semantic version.
@@ -33,8 +43,10 @@ echo "== Localization"
 # A missing zh-Hans entry would silently show English to Chinese users; fail early.
 python3 "${repo_root}/tools/check-localization.py"
 
-echo "== Rust helper"
-cargo build --release --manifest-path "${repo_root}/Cargo.toml" -p vibebuddyd -p vibebuddy-hook
+echo "== Rust helper (${arch})"
+# Always with --target, so an Intel build next to an Apple silicon one never picks up the other's binaries.
+cargo build --release --manifest-path "${repo_root}/Cargo.toml" --target "${rust_target}" -p vibebuddyd -p vibebuddy-hook
+rust_bin="${repo_root}/target/${rust_target}/release"
 echo "== Swift App"
 # The macOS 27 SDK turns SwiftUI's @State into a macro, and the SwiftUIMacros plugin implementing it ships only
 # with Xcode, not the command line tools, so compiling against the default SDK always fails. With only the command
@@ -46,13 +58,9 @@ if [[ -z "${SDKROOT:-}" && "$(xcode-select -p 2>/dev/null)" == "${clt}" \
     export SDKROOT="${clt}/SDKs/MacOSX26.sdk"
     echo "Command Line Tools lack the SwiftUIMacros plugin; using ${SDKROOT}"
 fi
-if [[ ${debug} -eq 1 ]]; then
-    swift build --package-path "${app_dir}" --product VibeBuddy
-    swift_bin="${app_dir}/.build/debug/VibeBuddy"
-else
-    swift build --package-path "${app_dir}" -c release --product VibeBuddy
-    swift_bin="${app_dir}/.build/release/VibeBuddy"
-fi
+swift_args=(--package-path "${app_dir}" -c "$([[ ${debug} -eq 1 ]] && echo debug || echo release)" --arch "${arch}")
+swift build "${swift_args[@]}" --product VibeBuddy
+swift_bin="$(swift build "${swift_args[@]}" --show-bin-path)/VibeBuddy"
 
 bundle="${app_dir}/build/VibeBuddy.app"
 contents="${bundle}/Contents"
@@ -83,12 +91,13 @@ cp -R "${app_dir}/Localization/zh-Hans.lproj" "${contents}/Resources/zh-Hant.lpr
 
 echo "== App icon"
 # The bundle's icon is the Dock icon the app draws (KorekoreAppIcon), so Finder and the DMG show the same one.
+# MakeAppIcon runs here, so it is built for this Mac, whatever --arch says.
 swift build --package-path "${app_dir}" -c release --product MakeAppIcon
 rm -rf "${app_dir}/build/AppIcon.iconset"
 "${app_dir}/.build/release/MakeAppIcon" "${app_dir}/build/AppIcon.iconset"
 iconutil -c icns "${app_dir}/build/AppIcon.iconset" -o "${contents}/Resources/AppIcon.icns"
-cp "${repo_root}/target/release/vibebuddyd" "${contents}/MacOS/vibebuddyd"
-cp "${repo_root}/target/release/vibebuddy-hook" "${contents}/MacOS/vibebuddy-hook"
+cp "${rust_bin}/vibebuddyd" "${contents}/MacOS/vibebuddyd"
+cp "${rust_bin}/vibebuddy-hook" "${contents}/MacOS/vibebuddy-hook"
 
 # Each Character's pack is committed as characters/<id>/pack.bin: tools/make-character.sh builds them, and
 # tools/make-robot-pack.py builds the robot's from the built-in voice's five lines.
@@ -113,7 +122,7 @@ done
 
 # The firmware zip carries its own notices (release-firmware.yml).
 echo "== Licenses and corresponding source"
-python3 "${repo_root}/tools/package-licenses.py" "${contents}/Resources"
+python3 "${repo_root}/tools/package-licenses.py" "${contents}/Resources" "${rust_target}"
 # Sparkle ships inside the bundle, with the notices of what it bundles in turn in its own LICENSE.
 cp "${app_dir}/.build/checkouts/Sparkle/LICENSE" "${contents}/Resources/licenses/THIRD-PARTY-SPARKLE.txt"
 
@@ -141,7 +150,7 @@ if command -v codesign >/dev/null 2>&1; then
 else
     echo "codesign unavailable, skipping signing"
 fi
-echo "== Done: ${bundle} (${version}, ${build_number})"
+echo "== Done: ${bundle} (${version}, ${build_number}, ${arch})"
 
 if [[ ${install} -eq 1 ]]; then
     # A copy installed under the bundle's old name is replaced where it is: the app renames itself on launch and

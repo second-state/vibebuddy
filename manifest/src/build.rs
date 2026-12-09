@@ -28,8 +28,9 @@ pub struct Asset {
 }
 
 /// The App's package per platform: release-app.yml names it `VibeBuddy-<tag><suffix>`.
-const APP_ASSETS: [(&str, &str); 3] = [
+const APP_ASSETS: [(&str, &str); 4] = [
     ("macos-arm64", "-arm64.dmg"),
+    ("macos-x86_64", "-x86_64.dmg"),
     ("linux-x86_64", "-linux-x86_64.tar.gz"),
     ("windows-x86_64", "-windows-x86_64-setup.exe"),
 ];
@@ -155,7 +156,7 @@ mod tests {
     fn releases() -> Vec<Release> {
         vec![
             release("firmware-v0.4.0", &["VibeBuddy-firmware-v0.4.0.zip"]),
-            release("v0.4.0", &["VibeBuddy-v0.4.0-arm64.dmg", "VibeBuddy-v0.4.0-windows-x86_64-setup.exe"]),
+            release("v0.4.0", &["VibeBuddy-v0.4.0-arm64.dmg", "VibeBuddy-v0.4.0-x86_64.dmg", "VibeBuddy-v0.4.0-windows-x86_64-setup.exe"]),
             release("firmware-v0.3.3", &["VibeBuddy-firmware-v0.3.3.zip"]),
             release("v0.3.2", &["VibeBuddy-v0.3.2-arm64.dmg", "VibeBuddy-v0.3.2-linux-x86_64.tar.gz", "VibeBuddy-firmware-v0.3.2.zip"]),
         ]
@@ -166,6 +167,7 @@ mod tests {
         let manifest = manifest(&releases(), notes, "0.3.2", "2026-10-07T12:00:00Z").unwrap();
         assert_eq!(manifest.app["macos-arm64"].version, "0.4.0");
         assert_eq!(manifest.app["macos-arm64"].url, "https://github.com/x/y/releases/download/v0.4.0/VibeBuddy-v0.4.0-arm64.dmg");
+        assert_eq!(manifest.app["macos-x86_64"].url, "https://github.com/x/y/releases/download/v0.4.0/VibeBuddy-v0.4.0-x86_64.dmg");
         // v0.4.0 shipped no Linux package; the last one that did is still offered.
         assert_eq!(manifest.app["linux-x86_64"].version, "0.3.2");
         assert_eq!(manifest.app["windows-x86_64"].version, "0.4.0");
@@ -198,6 +200,8 @@ mod tests {
         releases[1].draft = true;
         let manifest = manifest(&releases, notes, "0.3.2", "t").unwrap();
         assert_eq!(manifest.app["macos-arm64"].version, "0.3.2");
+        // No release before v0.4.0 had an Intel DMG.
+        assert!(!manifest.app.contains_key("macos-x86_64"));
         assert_eq!(manifest.firmware.len(), 1);
     }
 

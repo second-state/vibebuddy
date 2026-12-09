@@ -2,7 +2,7 @@
 # Packs the VibeBuddy.app built by build-app.sh into a drag-to-install DMG.
 #
 # Usage: app/scripts/make-dmg.sh <output.dmg>
-# The architecture follows the build machine: CI uses an Apple silicon runner, so the result is arm64.
+# The DMG holds whichever architecture build-app.sh last built (its --arch); name the file to match.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
