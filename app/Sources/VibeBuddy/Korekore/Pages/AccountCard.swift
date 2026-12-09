@@ -72,7 +72,7 @@ struct KorekoreAccountCard: View {
                 }
             }
         }
-        .onChange(of: account?.signedIn) { waiting = false }
+        .onChange(of: account?.signedIn) { _ in waiting = false }
         .onDisappear { watching?.cancel(); paying = nil }
         // Reading the plan and the voice credit costs a request to the service, so only when the page is shown.
         .task { if account?.signedIn == true { try? await model.client.refreshAccount() } }

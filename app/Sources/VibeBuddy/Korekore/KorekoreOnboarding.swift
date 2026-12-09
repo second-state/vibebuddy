@@ -125,7 +125,7 @@ struct KorekoreOnboarding: View {
         }
         .padding(EdgeInsets(top: 8, leading: 40, bottom: 0, trailing: 40))
         .onAppear(perform: blinkOnce)
-        .onChange(of: connected) { blinkOnce() }
+        .onChange(of: connected) { _ in blinkOnce() }
     }
 
     /// When the box shows up, it blinks once by itself, so the question can be "is this it?".

@@ -39,7 +39,7 @@ struct KorekoreDevicePage: View {
             .padding(.bottom, Theme.Sticker.sm + 4)
         }
         .scrollIndicators(.never)
-        .onChange(of: model.screenshot) { captured = model.screenshot == nil ? nil : Date() }
+        .onChange(of: model.screenshot) { _ in captured = model.screenshot == nil ? nil : Date() }
     }
 
     // MARK: Finding the box
@@ -427,7 +427,7 @@ struct KorekoreVibePlaysCard: View {
                         }
                         if pairing == vibeplay.key && !vibeplay.paired {
                             KField(String(localized: "Enter the six digits the VibePlay shows"), text: $code)
-                                .onChange(of: code) { code = String(code.filter(\.isNumber).prefix(6)) }
+                                .onChange(of: code) { _ in code = String(code.filter(\.isNumber).prefix(6)) }
                             if let error { KNote(error, color: Theme.Colors.korePinkText) }
                             HStack(spacing: 8) {
                                 Button(String(localized: "Pair")) { pair(vibeplay) }.kButton(.sun).disabled(code.count != 6 || working)

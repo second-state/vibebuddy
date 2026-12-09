@@ -259,7 +259,7 @@ jobs:
           [[ -f "${summary}" ]] || { echo "missing ${summary}: say what this release does" >&2; exit 1; }
           { cat "${summary}"; printf '\n## Downloads\n\n'; } > notes.md
           cat >> notes.md <<NOTES
-          - **macOS** (macOS 14+): \`VibeBuddy-${label}-arm64.dmg\` for Apple silicon (M1 and later), \`VibeBuddy-${label}-x86_64.dmg\` for Intel. Open the DMG and drag VibeBuddy into Applications.
+          - **macOS** (macOS 13+): \`VibeBuddy-${label}-arm64.dmg\` for Apple silicon (M1 and later), \`VibeBuddy-${label}-x86_64.dmg\` for Intel. Open the DMG and drag VibeBuddy into Applications.
           - **Linux** (x86_64, tested on Omarchy): \`tar xf VibeBuddy-${label}-linux-x86_64.tar.gz && cd VibeBuddy-${label}-linux-x86_64 && ./install.sh\`
           - **Windows** (x86_64, Windows 10 and 11): run \`VibeBuddy-${label}-windows-x86_64-setup.exe\`. It isn't signed yet, so SmartScreen warns first: choose More info, then Run anyway.
           - **Firmware** comes in its own releases (\`firmware-v…\`); the app downloads it and offers it on the Device tab.

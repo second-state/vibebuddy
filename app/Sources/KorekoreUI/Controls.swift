@@ -148,7 +148,14 @@ public struct KToggle: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityValue(isOn ? Text(verbatim: "1") : Text(verbatim: "0"))
-        .accessibilityAddTraits(.isToggle)
+        .modifier(ToggleTrait())
+    }
+}
+
+/// VoiceOver's toggle trait exists from macOS 14; macOS 13 reads the switch as a button.
+private struct ToggleTrait: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) { content.accessibilityAddTraits(.isToggle) } else { content.accessibilityAddTraits(.isButton) }
     }
 }
 

@@ -289,7 +289,7 @@ public struct KorekoreConversationPage: View {
             }
             .id(latest?.threadId ?? "")
             .onAppear { scrollToEnd(proxy, exchanges) }
-            .onChange(of: exchanges) { scrollToEnd(proxy, exchanges) }
+            .onChange(of: exchanges) { _ in scrollToEnd(proxy, exchanges) }
         }
         .background(Theme.Colors.paper, in: RoundedRectangle(cornerRadius: Theme.Radius.md))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
@@ -314,7 +314,7 @@ public struct KorekoreConversationPage: View {
             .padding(.vertical, 8)
             .padding(.horizontal, 14)
             .background(Theme.Colors.ink, in: UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
-            .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.75 }
+            .modifier(ThreeQuarterWidth())
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
@@ -397,6 +397,18 @@ public struct KorekoreConversationPage: View {
             failure = .daemonDown
         } catch {
             failure = .unavailable(error.localizedDescription)
+        }
+    }
+}
+
+/// Your bubble takes at most three quarters of the page's width. macOS 13 lacks containerRelativeFrame, so it caps the
+/// bubble at a fixed width instead.
+private struct ThreeQuarterWidth: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content.containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in width * 0.75 }
+        } else {
+            content.frame(maxWidth: 420, alignment: .trailing)
         }
     }
 }

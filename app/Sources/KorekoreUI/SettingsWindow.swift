@@ -38,7 +38,7 @@ public final class KorekoreSettingsWindow: NSWindow {
             .ignoresSafeArea())
         hosting.sizingOptions = [.minSize]
         // The view runs up under the (invisible) title bar: the design's window has none.
-        hosting.safeAreaRegions = []
+        if #available(macOS 13.3, *) { hosting.safeAreaRegions = [] }
         contentView = hosting
         resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: self, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.placeButtons() }

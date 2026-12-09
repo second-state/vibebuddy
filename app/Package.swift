@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "VibeBuddy",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v13)],
     dependencies: [
         // The App's self-update (ADR-0010): checks the appcast, verifies the EdDSA signature, swaps the bundle.
         .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.0"),
