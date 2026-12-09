@@ -47,7 +47,7 @@ VibeBuddy 是给 AI 编程 Agent 配的桌面宠物。它住在键盘旁一个�
 ## 需要准备
 
 - **盒子：** 一台 VibeBuddy（ESP32-S3，16 MB Flash，8 MB PSRAM），带 LCD、扬声器和三个按键。一根 USB-C 线同时供电、烧录和传事件。可以直接[购买成品](https://vibekeys.dev/vibebuddy.html?utm_source=github&utm_medium=readme&utm_campaign=vibe-buddy-launch)，组装和刷机都已完成；想自己做，硬件说明见 [`docs/hardware.md`](docs/hardware.md)。
-- **一台 Mac：** Apple 芯片或 Intel，macOS 14 或更新；也可以是一台 Linux 或 Windows 机器（实验性，见下文）。
+- **一台 Mac：** Apple 芯片或 Intel，macOS 13 或更新；也可以是一台 Linux 或 Windows 机器（实验性，见下文）。
 - **至少一个 Agent：** Codex 或 Claude Code。GitHub Actions 用的是你已经登录好的 `gh` 命令行。
 
 ## 上手

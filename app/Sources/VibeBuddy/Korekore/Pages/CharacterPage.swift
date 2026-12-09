@@ -298,7 +298,7 @@ struct KorekoreVolumeCard: View {
             }
         }
         .onAppear(perform: sync)
-        .onChange(of: model.status?.device.volume) { sync() }
+        .onChange(of: model.status?.device.volume) { _ in sync() }
     }
 
     private func sync() {

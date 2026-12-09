@@ -47,7 +47,7 @@ Pomodoro runs entirely on the box: its timer and today's tally keep going withou
 ## What you need
 
 - **The box:** a VibeBuddy (ESP32-S3, 16 MB flash, 8 MB PSRAM), with LCD, speaker and three buttons. One USB-C cable powers it, flashes it and carries events. [Order one](https://vibekeys.dev/vibebuddy.html?utm_source=github&utm_medium=readme&utm_campaign=vibe-buddy-launch) that ships assembled and flashed, or see [`docs/hardware.md`](docs/hardware.md) to build your own.
-- **A Mac** (Apple silicon or Intel) with macOS 14 or later, or a Linux or Windows machine (experimental, see below).
+- **A Mac** (Apple silicon or Intel) with macOS 13 or later, or a Linux or Windows machine (experimental, see below).
 - **At least one agent:** Codex or Claude Code. GitHub Actions support uses the `gh` CLI you're already signed in to.
 
 ## Getting started

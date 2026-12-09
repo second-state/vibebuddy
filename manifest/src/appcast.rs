@@ -13,7 +13,7 @@ use crate::{Download, Manifest};
 /// Updater.swift picks the file by the architecture it was built for.
 pub const FEEDS: [(&str, &str); 2] = [("macos-arm64", "appcast.xml"), ("macos-x86_64", "appcast-x86_64.xml")];
 /// LSMinimumSystemVersion in app/Info.plist.
-const MINIMUM_SYSTEM: &str = "14.0";
+const MINIMUM_SYSTEM: &str = "13.0";
 
 /// `dmg` is the exact file the manifest's URL serves: a notarized DMG changes when its ticket is stapled, so it is
 /// signed as published.

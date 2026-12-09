@@ -192,7 +192,7 @@ enum SingleInstance {
         }
         DistributedNotificationCenter.default().postNotificationName(showSettings, object: nil, userInfo: nil, deliverImmediately: true)
         // We were just launched by the user, so we may pass activation on to the running copy.
-        NSApp.yieldActivation(to: other)
+        if #available(macOS 14, *) { NSApp.yieldActivation(to: other) }
         other.activate()
         return true
     }
