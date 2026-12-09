@@ -1,5 +1,6 @@
 # Rebuilds and signs the update manifest (ADR-0010) from every published release and the notes in docs/releases,
-# and Sparkle's appcast for the macOS App, with its DMG signed by the separate Sparkle key.
+# and Sparkle's appcasts for the macOS App (appcast.xml for Apple silicon, appcast-x86_64.xml for Intel), each with
+# its DMG signed by the separate Sparkle key.
 # Called after each release of the App or the firmware, so either keeps the other's entry; run it by hand to rebuild.
 # Both go to the korekore-updates R2 bucket, served at https://updates.korekore.ai/vibebuddy/, and are kept as an
 # artifact too.
@@ -41,18 +42,22 @@ jobs:
           cargo run --locked --release -q -p vibebuddy-manifest -- build "${RUNNER_TEMP}/releases.json" manifest.json
           # The checked-in public key is what the daemon trusts; a manifest it can't verify must not go out.
           cargo run --locked --release -q -p vibebuddy-manifest -- verify manifest/manifest-key.pub manifest.json
-      - name: Sparkle appcast
+      - name: Sparkle appcasts
         if: env.SIGNED == 'true' && env.SPARKLE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SPARKLE_SIGNING_KEY: ${{ secrets.SPARKLE_SIGNING_KEY }}
         run: |
-          version="$(python3 -c 'import json; m = json.loads(json.load(open("manifest.json"))["manifest"]); print(m["app"].get("macos-arm64", {}).get("version", ""))')"
-          [[ -n "${version}" ]] || { echo "::notice::no macOS App in the manifest; no appcast"; exit 0; }
-          # The DMG as published (notarized and stapled), the file Sparkle will download; the tool checks it against
-          # the manifest's sha256 before signing it.
-          gh release download "v${version}" --repo "${GITHUB_REPOSITORY}" --pattern "VibeBuddy-v${version}-arm64.dmg" --dir "${RUNNER_TEMP}"
-          cargo run --locked --release -q -p vibebuddy-manifest -- appcast manifest.json "${RUNNER_TEMP}/VibeBuddy-v${version}-arm64.dmg" appcast.xml
+          # One appcast per Mac architecture, named as in FEEDS in manifest/src/appcast.rs.
+          for feed in "macos-arm64 arm64 appcast.xml" "macos-x86_64 x86_64 appcast-x86_64.xml"; do
+            read -r platform arch file <<< "${feed}"
+            version="$(python3 -c 'import json, sys; m = json.loads(json.load(open("manifest.json"))["manifest"]); print(m["app"].get(sys.argv[1], {}).get("version", ""))' "${platform}")"
+            [[ -n "${version}" ]] || { echo "::notice::no ${platform} App in the manifest; no ${file}"; continue; }
+            # The DMG as published (notarized and stapled), the file Sparkle will download; the tool checks it against
+            # the manifest's sha256 before signing it.
+            gh release download "v${version}" --repo "${GITHUB_REPOSITORY}" --pattern "VibeBuddy-v${version}-${arch}.dmg" --dir "${RUNNER_TEMP}"
+            cargo run --locked --release -q -p vibebuddy-manifest -- appcast manifest.json "${platform}" "${RUNNER_TEMP}/VibeBuddy-v${version}-${arch}.dmg" "${file}"
+          done
       - uses: actions/upload-artifact@v4
         if: env.SIGNED == 'true'
         with:
@@ -60,6 +65,7 @@ jobs:
           path: |
             manifest.json
             appcast.xml
+            appcast-x86_64.xml
           retention-days: 30
       # An R2 API token limited to this one bucket, through R2's S3 API (the account holds other projects' buckets).
       # Five minutes of caching: a release reaches everyone within that, and the daily checks barely notice.
@@ -72,10 +78,11 @@ jobs:
           ENDPOINT: https://144772c196f3327fb8e8af4cfdf09cc6.r2.cloudflarestorage.com
         run: |
           # The manifest last: an appcast pointing at a release the manifest doesn't know yet does no harm.
-          if [[ -f appcast.xml ]]; then
-            aws s3 cp appcast.xml s3://korekore-updates/vibebuddy/appcast.xml --endpoint-url "${ENDPOINT}" \
+          for file in appcast.xml appcast-x86_64.xml; do
+            [[ -f "${file}" ]] || continue
+            aws s3 cp "${file}" "s3://korekore-updates/vibebuddy/${file}" --endpoint-url "${ENDPOINT}" \
               --content-type application/xml --cache-control "public, max-age=300"
-          fi
+          done
           aws s3 cp manifest.json s3://korekore-updates/vibebuddy/manifest.json --endpoint-url "${ENDPOINT}" \
             --content-type application/json --cache-control "public, max-age=300"
           # What clients now get is what was just signed.

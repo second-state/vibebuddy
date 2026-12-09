@@ -1,5 +1,5 @@
-//! Sparkle's appcast for the macOS App (ADR-0010): one item, the App the manifest lists for `macos-arm64`, with its
-//! DMG signed by the separate Sparkle key. Sparkle checks that EdDSA signature against `SUPublicEDKey` before it swaps
+//! Sparkle's appcasts for the macOS App (ADR-0010), one per Mac platform: one item, the App the manifest lists for
+//! that platform, with its DMG signed by the separate Sparkle key. Sparkle checks that EdDSA signature against `SUPublicEDKey` before it swaps
 //! the bundle. Apps older than `min_supported_app` see the item as critical, so Sparkle offers no "Skip".
 
 use base64::Engine;
@@ -9,14 +9,16 @@ use sha2::{Digest, Sha256};
 
 use crate::{Download, Manifest};
 
-pub const PLATFORM: &str = "macos-arm64";
+/// Each Mac platform and its appcast's file name. The Apple silicon one keeps the name every shipped App reads;
+/// Updater.swift picks the file by the architecture it was built for.
+pub const FEEDS: [(&str, &str); 2] = [("macos-arm64", "appcast.xml"), ("macos-x86_64", "appcast-x86_64.xml")];
 /// LSMinimumSystemVersion in app/Info.plist.
 const MINIMUM_SYSTEM: &str = "14.0";
 
 /// `dmg` is the exact file the manifest's URL serves: a notarized DMG changes when its ticket is stapled, so it is
 /// signed as published.
-pub fn appcast(manifest: &Manifest, dmg: &[u8], key: &SigningKey) -> Result<String, String> {
-    let app = manifest.app.get(PLATFORM).ok_or_else(|| format!("the manifest has no {PLATFORM} App"))?;
+pub fn appcast(manifest: &Manifest, platform: &str, dmg: &[u8], key: &SigningKey) -> Result<String, String> {
+    let app = manifest.app.get(platform).ok_or_else(|| format!("the manifest has no {platform} App"))?;
     // Sign only the file the manifest vouches for: what Sparkle downloads is what users get from the same URL.
     let digest: String = Sha256::digest(dmg).iter().map(|byte| format!("{byte:02x}")).collect();
     if !digest.eq_ignore_ascii_case(&app.sha256) {
@@ -124,7 +126,7 @@ mod tests {
             schema: SCHEMA,
             generated_at: "2026-10-07T00:00:00Z".to_owned(),
             min_supported_app: "0.3.2".to_owned(),
-            app: BTreeMap::from([(PLATFORM.to_owned(), app)]),
+            app: BTreeMap::from([("macos-arm64".to_owned(), app)]),
             firmware: vec![],
             relay: None,
         }
@@ -134,7 +136,7 @@ mod tests {
     fn the_dmg_signature_verifies_with_the_public_key() {
         let (private, public) = generate_key().unwrap();
         let dmg = DMG;
-        let xml = appcast(&manifest(), dmg, &signing_key(&private).unwrap()).unwrap();
+        let xml = appcast(&manifest(), "macos-arm64", dmg, &signing_key(&private).unwrap()).unwrap();
         let signature = xml.split("sparkle:edSignature=\"").nth(1).unwrap().split('"').next().unwrap();
         let signature = Signature::from_slice(&STANDARD.decode(signature).unwrap()).unwrap();
         assert!(verifying_key(&public).unwrap().verify(dmg, &signature).is_ok());
@@ -144,7 +146,7 @@ mod tests {
     #[test]
     fn the_item_carries_versions_the_way_sparkle_compares_them() {
         let (private, _) = generate_key().unwrap();
-        let xml = appcast(&manifest(), DMG, &signing_key(&private).unwrap()).unwrap();
+        let xml = appcast(&manifest(), "macos-arm64", DMG, &signing_key(&private).unwrap()).unwrap();
         assert!(xml.contains("<sparkle:version>v0.4.0</sparkle:version>"));
         assert!(xml.contains("<sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>"));
         assert!(xml.contains(r#"<sparkle:criticalUpdate sparkle:version="v0.3.2">"#), "older than min_supported_app can't skip");
@@ -154,7 +156,7 @@ mod tests {
     #[test]
     fn notes_become_html_in_each_language() {
         let (private, _) = generate_key().unwrap();
-        let xml = appcast(&manifest(), DMG, &signing_key(&private).unwrap()).unwrap();
+        let xml = appcast(&manifest(), "macos-arm64", DMG, &signing_key(&private).unwrap()).unwrap();
         assert!(xml.contains("<description><![CDATA[<h3>What's new</h3><ul><li>Faster <code>Check now</code></li><li>Fixes &lt;things&gt;</li></ul>]]></description>"));
         assert!(xml.contains(r#"<description xml:lang="zh-Hans"><![CDATA[<h3>新功能</h3><ul><li>更快</li></ul>]]></description>"#));
     }
@@ -164,12 +166,12 @@ mod tests {
         let (private, _) = generate_key().unwrap();
         let mut manifest = manifest();
         manifest.app.clear();
-        assert!(appcast(&manifest, DMG, &signing_key(&private).unwrap()).unwrap_err().contains(PLATFORM));
+        assert!(appcast(&manifest, "macos-arm64", DMG, &signing_key(&private).unwrap()).unwrap_err().contains("macos-arm64"));
     }
 
     #[test]
     fn a_dmg_the_manifest_doesnt_vouch_for_is_not_signed() {
         let (private, _) = generate_key().unwrap();
-        assert!(appcast(&manifest(), b"another file", &signing_key(&private).unwrap()).unwrap_err().contains("sha256"));
+        assert!(appcast(&manifest(), "macos-arm64", b"another file", &signing_key(&private).unwrap()).unwrap_err().contains("sha256"));
     }
 }
