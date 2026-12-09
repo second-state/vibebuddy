@@ -255,7 +255,7 @@ USB stays in the clear: the cable is physical presence, as pairing already assum
 
 A voice command (ADR-0017) on a box linked over USB (either port; the UART bridge once it runs at 921600, see "Link speed on the UART bridge" below) or the local network: the box records while K0 is held and streams the audio over the link; the computer turns it into text, hands it to the resident session and sends the spoken replies back. The same goes over the Relay (ADR-0018): the link is end-to-end encrypted there (ADR-0015), so the Relay carries only ciphertext.
 
-With no computer linked, a box may instead chat with the buddy itself over its Relay socket. That is proposed in ADR-0027, and its messages are in [`relay-protocol.md`](relay-protocol.md), "Chat". It uses the same push to talk, audio coding and overlay as a voice command, but none of the lines and events below.
+While no Agent waits for the user, a box with Chat on chats with the buddy itself over its Relay socket instead, whether a computer is linked or not. That is proposed in ADR-0027, and its messages are in [`relay-protocol.md`](relay-protocol.md), "Chat". It uses the same push to talk, audio coding and overlay as a voice command, but none of the lines and events below.
 
 The computer offers voice, and the box only treats a long K0 as push-to-talk while it is offered:
 

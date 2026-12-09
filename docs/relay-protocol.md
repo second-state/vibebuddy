@@ -102,7 +102,7 @@ The simulator plays the box on the Relay with `tools/simulate-device.py --relay 
 
 **This section is a proposal (ADR-0027). The Relay, the voice service and the firmware don't implement it yet.**
 
-Chat lets the box talk to the buddy itself while no computer is linked. The box keeps one socket, its Relay socket, and puts the `chat.*` messages below on it. They sit next to the Relay's own messages, not inside `data`, because their other end is our voice service (`vibebuddy-api`), not a computer. The Relay passes them to the service over a service binding, and passes its answers back. To the box it is all one socket. Chat is not end-to-end encrypted: the Relay and the service see it in the clear inside TLS (ADR-0027, Consequences).
+Chat lets the box talk to the buddy itself, whether a computer is linked or not. The box keeps one socket, its Relay socket, and puts the `chat.*` messages below on it. They sit next to the Relay's own messages, not inside `data`, because their other end is our voice service (`vibebuddy-api`), not a computer. The Relay passes them to the service over a service binding, and passes its answers back. To the box it is all one socket. Chat is not end-to-end encrypted: the Relay and the service see it in the clear inside TLS (ADR-0027, Consequences).
 
 Chat needs protocol version 2. A box that speaks Chat says `"v":2` in its hello. A Relay that offers Chat answers `{"t":"welcome","v":2}`, and only then sends `chat.available`. A box on a version 1 Relay has no Chat, and the minimum version stays 1.
 
@@ -121,12 +121,14 @@ A box that hasn't been told, or was last told `off`, has no Chat.
 
 ### Which one a long K0 starts
 
-A long K0 starts a Chat turn only when both hold:
+The colour on the screen decides (ADR-0027). A long K0 starts a Chat turn only when both hold:
 
-1. The box has no link to any computer, over USB, the local network or the Relay.
+1. No task in the box's latest `tasks` has the status `input_required`. That is the state the box draws in amber, the one that needs the user.
 2. The last `chat.available` was `on:true`.
 
-While a computer is linked, a long K0 follows `voice.available` exactly as before ([`protocol.md`](protocol.md), "Voice commands (experimental)"), even if that computer offers no voice. A Chat turn already running when a link starts runs to its end. The next long K0 is a voice command. While Chat is offered with a reason and no computer is linked, a long K0 while Pomodoro is idle shows that reason on the voice panel for 6 s and records nothing, like `voice.available` with a reason.
+Otherwise a long K0 follows `voice.available` exactly as before ([`protocol.md`](protocol.md), "Voice commands (experimental)"). This holds whether a computer is linked or not, over USB, the local network or the Relay: with no computer, `voice.available` is off. While Chat is offered with a reason (`plan`, `credit` or `unavailable`) and no task waits for the user, a long K0 while Pomodoro is idle shows that reason on the voice panel for 6 s and records nothing, like `voice.available` with a reason. A box that has no Chat (`off`, or never told) keeps today's behaviour.
+
+A task that starts waiting for the user during a Chat recording closes the overlay, as it does during a voice command ([`device-menu.md`](device-menu.md)), and the box sends `chat.cancel`. A Chat reply already playing runs to its end, and the next long K0 is a voice command.
 
 ### A turn
 
@@ -135,7 +137,7 @@ Chat turns are numbered by the same counter as voice commands: from 1 after each
 - `{"t":"chat.start","turn":<n>,"character":"<id>"}`: recording has started. `character` is the id of the Character the box wears. It is left out for the built-in default Character. The service uses it for the persona and the voice.
 - `{"t":"chat.data","turn":<n>,"seq":<k>,"p":<predictor>,"i":<index>,"a":"<base64>"}`: the next stretch of audio. The coding is the same as `VOICE DATA`: 24 kHz mono IMA ADPCM, low nibble first. `seq` counts from 0 without gaps. `p` (a signed 16-bit sample) and `i` (0–88) are the coder's state before the first nibble, so each message decodes on its own. `a` holds at most 768 base64 characters, which is 48 ms. That makes about 21 messages a second, inside the Relay's 50. A message that doesn't fit the socket's buffer right now is dropped whole, which leaves a gap in `seq`.
 - `{"t":"chat.end","turn":<n>,"samples":<count>}`: K0 was released, or 30 s passed. `samples` counts every sample recorded, including those in dropped messages.
-- `{"t":"chat.cancel","turn":<n>}`: the recording was under half a second, or the box gave the turn up. That means K2, a link starting during the recording, or Chat being withdrawn. Sent while the reply plays, it also stops the reply: the service cancels the model's response and sends nothing more for that turn.
+- `{"t":"chat.cancel","turn":<n>}`: the recording was under half a second, or the box gave the turn up. That means K2, a task that starts waiting for the user, or Chat being withdrawn. Sent while the reply plays, it also stops the reply: the service cancels the model's response and sends nothing more for that turn.
 
 The Relay answers with messages that carry the same `turn`:
 
@@ -160,7 +162,7 @@ Only a computer turns Chat on, on its own Relay socket. That computer must be pa
 - `{"t":"chat.owner","on":true}`: the computer's account becomes the box's Chat owner, in place of any earlier one. The Relay's Durable Object for the box keeps the account id. The account keeps no list of boxes. The Relay answers with `status`, or with `{"t":"error","code":"signed_out"|"plan"}`. The socket stays open after either error.
 - `{"t":"chat.owner","on":false}`: Chat is off for the box. Any paired computer may send it, signed in or not.
 
-`status` gains `"chat":{"on":<bool>,"mine":<bool>}`. `mine` is true when the Chat owner is this computer's account. The App shows "Chat when away" from it. NEW ID on the box ends Chat, because a new key is a new Durable Object. So does deleting the owner account. Nothing about Chat travels over the VibeBuddy Protocol: the box learns of it only from `chat.available`.
+`status` gains `"chat":{"on":<bool>,"mine":<bool>}`. `mine` is true when the Chat owner is this computer's account. The App shows "Chat with the buddy" from it. NEW ID on the box ends Chat, because a new key is a new Durable Object. So does deleting the owner account. Nothing about Chat travels over the VibeBuddy Protocol: the box learns of it only from `chat.available`.
 
 ### How the service drives the model (informative)
 
