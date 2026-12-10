@@ -44,7 +44,7 @@ struct KorekoreAccountCard: View {
                 Text("Your own keys").font(.rounded(15)).padding(.leading, 4)
                 KRows {
                     row {
-                        KNote(String(localized: "With your own key, spoken replies in that provider's voices go straight to it, billed to your account there, and never through VibeBuddy."))
+                        KNote(String(localized: "Your own keys work without signing in. With a key for spoken replies, each reply in that provider's voices goes straight to it, billed to your account there, and never through VibeBuddy."))
                     }
                     KDivider()
                     KorekoreOwnKeyRow(title: "ElevenLabs", key: keys.elevenlabs,
@@ -61,7 +61,7 @@ struct KorekoreAccountCard: View {
                     if let groq = keys.groq {
                         KDivider()
                         row {
-                            KNote(String(localized: "When you are signed in, voice commands go through VibeBuddy's voice service and use your voice credit. With your own Groq key, from console.groq.com, your recordings go straight to Groq instead, billed to your account there."))
+                            KNote(String(localized: "Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit."))
                         }
                         KDivider()
                         KorekoreOwnKeyRow(title: "Groq", key: groq,

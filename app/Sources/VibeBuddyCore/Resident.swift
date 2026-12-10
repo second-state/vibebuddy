@@ -55,7 +55,7 @@ public struct ResidentInfo: Decodable, Equatable {
         switch voiceOff {
         case "bridge_firmware": String(localized: "The box is on its UART bridge, and its firmware can't carry voice there. Update the firmware, or plug the cable into the box's native USB port.")
         case "bridge_slow": String(localized: "The box is on its UART bridge, which didn't hold the speed voice needs. Plug the cable into the box's native USB port, or plug it in again to try once more.")
-        case "own_key": String(localized: "Voice commands need this computer signed in to VibeBuddy, or your own Groq key. Sign in, or set the key under Your own keys, on the General page.")
+        case "own_key": String(localized: "Voice commands need your own Groq key, or this computer signed in to VibeBuddy. Set the key under Your own keys, or sign in, on the General page.")
         case "signed_out": String(localized: "Voice needs this computer signed in to VibeBuddy. Sign in on the General page.")
         default: nil
         }

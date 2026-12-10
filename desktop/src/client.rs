@@ -237,7 +237,7 @@ impl ResidentInfo {
         Some(match self.voice_off.as_deref()? {
             "bridge_firmware" => tr("The box is on its UART bridge, and its firmware can't carry voice there. Update the firmware, or plug the cable into the box's native USB port.", &[]),
             "bridge_slow" => tr("The box is on its UART bridge, which didn't hold the speed voice needs. Plug the cable into the box's native USB port, or plug it in again to try once more.", &[]),
-            "own_key" => tr("Voice commands need this computer signed in to VibeBuddy, or your own Groq key. Sign in, or set the key under Your own keys, on the General page.", &[]),
+            "own_key" => tr("Voice commands need your own Groq key, or this computer signed in to VibeBuddy. Set the key under Your own keys, or sign in, on the General page.", &[]),
             "signed_out" => tr("Voice needs this computer signed in to VibeBuddy. Sign in on the General page.", &[]),
             _ => return None,
         })
