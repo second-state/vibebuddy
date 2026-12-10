@@ -22,6 +22,7 @@ public struct KorekoreConversationPage: View {
     let setOn: (Bool) async throws -> ResidentInfo
     let setBrain: (ResidentBrainChoice) async throws -> ResidentInfo
     let setKey: (String?) async throws -> ResidentInfo
+    let codexAuth: (String) async throws -> URL?
     let links: Links
     /// The Character the box wears, at 1×, beside each reply; nil shows Kore.
     let avatar: NSImage?
@@ -35,6 +36,7 @@ public struct KorekoreConversationPage: View {
     @State private var keyDraft = ""
     @State private var settingError: String?
     @State private var loading = false
+    @State private var authBusy = false
 
     enum Failure: Equatable {
         case daemonDown
@@ -44,12 +46,13 @@ public struct KorekoreConversationPage: View {
     public init(load: @escaping () async throws -> [ResidentExchange], info: @escaping () async throws -> ResidentInfo,
                 setOn: @escaping (Bool) async throws -> ResidentInfo,
                 setBrain: @escaping (ResidentBrainChoice) async throws -> ResidentInfo,
-                setKey: @escaping (String?) async throws -> ResidentInfo, links: Links, avatar: NSImage?) {
+                setKey: @escaping (String?) async throws -> ResidentInfo, codexAuth: @escaping (String) async throws -> URL?, links: Links, avatar: NSImage?) {
         self.load = load
         self.info = info
         self.setOn = setOn
         self.setBrain = setBrain
         self.setKey = setKey
+        self.codexAuth = codexAuth
         self.links = links
         self.avatar = avatar
     }
@@ -57,12 +60,13 @@ public struct KorekoreConversationPage: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             switchCard
-            if let settingError, latest?.enabled != true || latest?.brainSetting == .codex {
+            if let settingError {
                 KTag(settingError, color: Theme.Colors.korePinkText)
             }
             if latest?.enabled == true {
                 conversation
             } else {
+                if let auth = latest?.codexAuth, auth.state == "pending" { codexLoginCard(auth) }
                 if failure == .daemonDown {
                     KNote(String(localized: "The daemon isn't running. Restart it on the Advanced page."))
                 }
@@ -105,6 +109,9 @@ public struct KorekoreConversationPage: View {
                 Spacer()
                 Button(String(localized: "Refresh")) { Task { await reload() } }.kButton().disabled(loading)
             }
+            if let auth = latest?.codexAuth, latest?.brainSetting != .claude || auth.state == "pending" {
+                codexLoginCard(auth)
+            }
             if let choice = latest?.brainSetting, choice != .codex {
                 keyCard
             }
@@ -119,6 +126,37 @@ public struct KorekoreConversationPage: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             Text("last 20 exchanges · newest at the bottom · stays on this Mac")
                 .font(.pixel(12)).foregroundStyle(Theme.Colors.muted2)
+        }
+    }
+
+    private func codexLoginCard(_ auth: CodexVoiceAuth) -> some View {
+        let pending = auth.state == "pending"
+        let signedIn = auth.state == "signed_in"
+        return KCard {
+            VStack(alignment: .leading, spacing: 8) {
+                if authBusy { KNote(String(localized: "Contacting Codex…")) }
+                else if pending { KNote(String(localized: "Finish signing in to Codex in your browser.")) }
+                else if signedIn { KNote(String(localized: "Codex is signed in for VibeBuddy voice commands.")) }
+                else if auth.state == "failed" { KNote(String(localized: "Codex sign-in failed. Try again.")) }
+                else if auth.state == "expired" { KNote(String(localized: "Codex sign-in expired. Try again.")) }
+                else { KNote(String(localized: "Sign in once for VibeBuddy. Your other Codex sessions keep their own login.")) }
+                Button(pending ? String(localized: "Cancel sign-in") : signedIn ? String(localized: "Sign out of Codex for voice") : String(localized: "Sign in to Codex")) {
+                    authBusy = true
+                    Task {
+                        defer { authBusy = false }
+                        do {
+                            if let url = try await codexAuth(pending ? "cancel" : signedIn ? "logout" : "login") {
+                                guard NSWorkspace.shared.open(url) else {
+                                    throw NSError(domain: "VibeBuddy", code: 1, userInfo: [NSLocalizedDescriptionKey: String(localized: "Couldn't open the sign-in page. Cancel and try again.")])
+                                }
+                            }
+                            latest = try await info()
+                            problem = latest?.problem
+                            settingError = nil
+                        } catch { settingError = error.localizedDescription }
+                    }
+                }.kButton().disabled(authBusy)
+            }
         }
     }
 
@@ -173,9 +211,6 @@ public struct KorekoreConversationPage: View {
                     }
                 }
                 KNote(String(localized: "Claude Code answers only with your own Anthropic API key, billed to your Anthropic account; a Claude subscription can't be used here. What you say and your Agents' task titles go to Anthropic."))
-                if let settingError {
-                    KTag(settingError, color: Theme.Colors.korePinkText)
-                }
             }
         }
     }
@@ -241,9 +276,11 @@ public struct KorekoreConversationPage: View {
                 }
                 switch problem {
                 case .codexMissing:
-                    KNote(String(localized: "Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute."))
+                    KNote(latest?.codexAuth == nil ? String(localized: "Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute.") : String(localized: "Install the Codex CLI, then sign in to Codex here for VibeBuddy voice commands."))
+                case .codexAuthUnavailable:
+                    KNote(String(localized: "VibeBuddy cannot prepare its Codex login storage. Check the folder permissions and restart VibeBuddy."))
                 case .codexLoggedOut:
-                    KNote(String(localized: "Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute."))
+                    KNote(latest?.codexAuth == nil ? String(localized: "Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute.") : String(localized: "Sign in to Codex above to let it answer voice commands in VibeBuddy."))
                 case .claudeMissing:
                     KNote(String(localized: "Voice commands are answered by Claude Code on this computer, and it isn't installed. Install Claude Code; you don't need to sign in to it. This tab notices within half a minute."))
                 case .anthropicKeyMissing:

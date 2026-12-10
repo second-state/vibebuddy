@@ -28,7 +28,7 @@ struct KorekoreSettingsRoot: View {
                 if let sampleConversation {
                     let info = ResidentInfo.sample
                     KorekoreConversationPage(load: { sampleConversation }, info: { info }, setOn: { _ in info }, setBrain: { _ in info },
-                                             setKey: { _ in info },
+                                             setKey: { _ in info }, codexAuth: { _ in nil },
                                              links: .init(anthropicConsole: Resources.anthropicConsole, codexInstall: Resources.codexInstallPage,
                                                           claudeInstall: Resources.claudeInstallPage),
                                              avatar: nil)
@@ -39,6 +39,7 @@ struct KorekoreSettingsRoot: View {
                     setOn: { [client = model.client] on in try await client.setResidentOn(on) },
                     setBrain: { [client = model.client] choice in try await client.setResidentBrain(choice) },
                     setKey: { [client = model.client] key in try await client.setAnthropicKey(key) },
+                    codexAuth: { [client = model.client] action in try await client.codexVoiceAuth(action) },
                     links: .init(anthropicConsole: Resources.anthropicConsole, codexInstall: Resources.codexInstallPage,
                                  claudeInstall: Resources.claudeInstallPage),
                     avatar: nil)

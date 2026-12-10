@@ -325,6 +325,18 @@ struct DaemonClient {
         return try await residentSetting("/v1/resident/anthropic-key", method: "PUT", body: body)
     }
 
+    func codexVoiceAuth(_ action: String) async throws -> URL? {
+        let body = try JSONSerialization.data(withJSONObject: ["action": action])
+        var request = request("/v1/resident/codex/auth", method: "POST", body: body, contentType: "application/json")
+        request.timeoutInterval = 70
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "Codex sign-in failed. Try again."))
+        }
+        let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (result?["url"] as? String).flatMap(URL.init(string:))
+    }
+
     private func residentSetting(_ path: String, method: String, body: Data?) async throws -> ResidentInfo {
         let request = request(path, method: method, body: body, contentType: body == nil ? nil : "application/json")
         let (data, response) = try await URLSession.shared.data(for: request)

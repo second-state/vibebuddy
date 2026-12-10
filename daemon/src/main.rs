@@ -885,6 +885,7 @@ fn app(state: AppState) -> Router {
         .route("/v1/daemon/restart", post(post_restart))
         .route("/v1/updates/check", post(post_check_updates))
         .route("/v1/resident", get(get_resident))
+        .route("/v1/resident/codex/auth", post(post_resident_codex_auth))
         .route("/v1/resident/say", post(post_resident_say))
         .route("/v1/resident/history", get(get_resident_history))
         .route("/v1/resident/on", axum::routing::put(put_resident_on))
@@ -2028,6 +2029,7 @@ struct SayRequest {
 
 #[derive(Serialize)]
 struct ResidentInfo {
+    codex_auth: resident::auth::Status,
     /// Voice commands are on: the user's switch, or `VIBEBUDDY_RESIDENT_SESSION=1`.
     enabled: bool,
     /// `VIBEBUDDY_RESIDENT_SESSION=1` keeps them on, so the switch can't turn them off.
@@ -2056,6 +2058,7 @@ struct ResidentInfo {
 async fn get_resident(State(state): State<AppState>) -> Json<ResidentInfo> {
     let Some(resident) = state.resident.as_ref() else {
         return Json(ResidentInfo {
+            codex_auth: resident::auth::Status::default(),
             enabled: false,
             forced: false,
             thread_id: None,
@@ -2071,6 +2074,7 @@ async fn get_resident(State(state): State<AppState>) -> Json<ResidentInfo> {
     let readiness = resident.check_readiness().await;
     let on = resident.enabled();
     Json(ResidentInfo {
+        codex_auth: resident.poll_codex_auth().await,
         enabled: on,
         forced: resident.forced(),
         thread_id: resident.thread_id(),
@@ -2082,6 +2086,31 @@ async fn get_resident(State(state): State<AppState>) -> Json<ResidentInfo> {
         anthropic_key_set: resident.anthropic_key_set(),
         voice_off: if on { voice_off(&state).await } else { None },
     })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CodexAuthRequest {
+    action: resident::auth::Action,
+}
+
+async fn post_resident_codex_auth(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(request): Json<CodexAuthRequest>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    // Only the native clients initiate login, never a page opened in the user's browser.
+    if headers.contains_key(axum::http::header::ORIGIN) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Some(resident) = &state.resident else {
+        return no_state_directory();
+    };
+    match resident.codex_auth(request.action).await {
+        Ok(url) => Json(serde_json::json!({"url": url})).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, Json(ApiResponse { accepted: false, message: error.to_string() })).into_response(),
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -2540,6 +2569,19 @@ mod tests {
             SessionTitles::disabled(),
             None,
         )
+    }
+
+    #[tokio::test]
+    async fn codex_login_rejects_browser_origins_and_missing_state() {
+        let state = test_state(Arc::new(RecordingTransport::default()));
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(axum::http::header::ORIGIN, "https://example.com".parse().unwrap());
+        let action = || Json(CodexAuthRequest { action: resident::auth::Action::Login });
+        let response = post_resident_codex_auth(State(state.clone()), headers, action()).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let response = post_resident_codex_auth(State(state), axum::http::HeaderMap::new(), action()).await;
+        assert_eq!(response.status(), no_state_directory().status());
+        assert!(serde_json::from_str::<CodexAuthRequest>(r#"{"action":"unknown"}"#).is_err());
     }
 
     /// A state with a fake VibePlay paired and connected (ADR-0025).
@@ -3301,6 +3343,7 @@ mod tests {
                 "brain_setting": "auto",
                 "anthropic_key_set": false,
                 "voice_off": null,
+                "codex_auth": { "state": "signed_out" },
             })
         );
         assert_eq!(script.lock().unwrap().starts, 0, "asking never starts the app-server");
