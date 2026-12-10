@@ -128,7 +128,7 @@ The colour on the screen decides (ADR-0027). A long K0 starts a Chat turn only w
 
 Otherwise a long K0 follows `voice.available` exactly as before ([`protocol.md`](protocol.md), "Voice commands (experimental)"). This holds whether a computer is linked or not, over USB, the local network or the Relay: with no computer, `voice.available` is off. While Chat is offered with a reason (`plan`, `credit` or `unavailable`) and no task waits for the user, a long K0 while Pomodoro is idle shows that reason on the voice panel for 6 s and records nothing, like `voice.available` with a reason. A box that has no Chat (`off`, or never told) keeps today's behaviour.
 
-A task that starts waiting for the user during a Chat recording closes the overlay, as it does during a voice command ([`device-menu.md`](device-menu.md)), and the box sends `chat.cancel`. A Chat reply already playing runs to its end, and the next long K0 is a voice command.
+A task that starts waiting for the user during a Chat turn doesn't close the overlay or cut the recording or the reply short, the same as during a voice command ([`protocol.md`](protocol.md), "Voice commands (experimental)"). The overlay marks it in yellow, and its line is announced once, when the overlay closes. The screen is amber by then, so the next long K0 is a voice command.
 
 ### A turn
 
@@ -137,7 +137,7 @@ Chat turns are numbered by the same counter as voice commands: from 1 after each
 - `{"t":"chat.start","turn":<n>,"character":"<id>"}`: recording has started. `character` is the id of the Character the box wears. It is left out for the built-in default Character. The service uses it for the persona and the voice.
 - `{"t":"chat.data","turn":<n>,"seq":<k>,"p":<predictor>,"i":<index>,"a":"<base64>"}`: the next stretch of audio. The coding is the same as `VOICE DATA`: 24 kHz mono IMA ADPCM, low nibble first. `seq` counts from 0 without gaps. `p` (a signed 16-bit sample) and `i` (0–88) are the coder's state before the first nibble, so each message decodes on its own. `a` holds at most 768 base64 characters, which is 48 ms. That makes about 21 messages a second, inside the Relay's 50. A message that doesn't fit the socket's buffer right now is dropped whole, which leaves a gap in `seq`.
 - `{"t":"chat.end","turn":<n>,"samples":<count>}`: K0 was released, or 30 s passed. `samples` counts every sample recorded, including those in dropped messages.
-- `{"t":"chat.cancel","turn":<n>}`: the recording was under half a second, or the box gave the turn up. That means K2, a task that starts waiting for the user, or Chat being withdrawn. Sent while the reply plays, it also stops the reply: the service cancels the model's response and sends nothing more for that turn.
+- `{"t":"chat.cancel","turn":<n>}`: the recording was under half a second, or the box gave the turn up. That means K2, a Pomodoro phase ending, or Chat being withdrawn. Sent while the reply plays, it also stops the reply: the service cancels the model's response and sends nothing more for that turn.
 
 The Relay answers with messages that carry the same `turn`:
 

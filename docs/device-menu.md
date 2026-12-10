@@ -137,7 +137,8 @@ A voice command has an overlay of its own, drawn like the menu's panel and, like
 - After the computer says the turn is done, the text stays up 15 s to be read. An error shows a short message for 6 s: NOT HEARD, UNAVAILABLE, BUSY, or NO MICROPHONE when the box couldn't start recording; for the account and the computer, SIGN IN, VOICE USED UP, VOICE PAUSED and NOT READY, with the computer's text ("Today's voice is used up. It comes back at 08:00."). With nothing from the computer for 130 s, it says NO ANSWER, "The computer didn't answer."; with replies already up, it just closes.
 - **Why voice is off.** When the computer says why it doesn't offer voice (signed out, the day's voice used up or paused for everyone, its session not ready), a long K0 with Pomodoro idle shows that panel for 6 s and records nothing. No spoken line goes with it: these are states of the system, not moments for the Character.
 - K2 closes the overlay; a long K0 starts the next command; any other key closes it and does its own job.
-- **Events that need the user win**, as with the menu: input required, failed, or a Pomodoro phase ending closes the overlay, and a recording in progress is given up (`VOICE CANCEL`).
+- **An Agent's news waits.** Input required or failed during a voice command doesn't close the overlay or cut the recording or a reply short: the overlay marks it in yellow, and the worst of what came is announced once, when the overlay closes. Unlike the menu, the overlay is something the user is in the middle of.
+- **A Pomodoro phase ending wins**: its alarm waits for K0, so it closes the overlay, and a recording in progress is given up (`VOICE CANCEL`).
 - **Text only.** Spoken replies are text until there is speech synthesis, so mute changes nothing here. Chinese draws in a 12 px pixel font beside the 5×7 ASCII one, and text with Chinese in it uses small type throughout ([`firmware-bringup.md`](firmware-bringup.md), "Fonts").
 
 ## Updates over the link

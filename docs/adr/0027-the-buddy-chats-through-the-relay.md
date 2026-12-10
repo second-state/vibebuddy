@@ -41,7 +41,7 @@ We decided to add **Chat**: while no Agent is waiting for the user, a long K0 ta
 - This sits beside ADR-0024. Our voice service gets a third key, the service's own xAI key, unless Token Station can carry xAI's realtime WebSocket (below).
 - With Chat on, a voice command is possible only while an Agent waits for the user. To start new work by voice, the user turns Chat off in the App. Chat is off until an account turns it on, so nothing changes for anyone who doesn't.
 - The Relay protocol goes to version 2: `chat.*` from the box, and `chat.owner` from a computer.
-- The firmware routes a long K0 by the colour on the screen: to a voice command while an Agent waits for the user, to Chat at other times when the Relay offers Chat. It plays IMA ADPCM reply audio, where voice commands use MP3. The voice overlay, its titles and its timeouts stay as they are.
+- The firmware routes a long K0 by the colour on the screen: to a voice command while an Agent waits for the user, to Chat at other times when the Relay offers Chat. It plays IMA ADPCM reply audio, where voice commands use MP3. The voice overlay, its titles and its timeouts stay as they are, and so does its rule that an Agent's news waits until the overlay closes: an Agent that starts waiting for the user during Chat doesn't cut the user off, and the next long K0, on an amber screen, is a voice command.
 - The Mac, Linux and Windows Apps get the "Chat with the buddy" switch together, in the same release. It is shown only to a signed-in account on the Paid plan.
 - The watch is just another box. Chat needs nothing the BOX doesn't have, so it is built and tested on the BOX first.
 
