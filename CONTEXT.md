@@ -158,6 +158,10 @@ _Avoid_: model (that is what the brain runs on), backend, engine, provider
 The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
 _Avoid_: line (lines are written in advance), announcement, TTS, response
 
+**Chat (聊天)**:
+The user talking to the buddy itself, at any time no Agent is waiting for the user (the amber state), whether or not a computer is linked: the buddy answers in its Character's persona, through a speech-to-speech model our voice service runs, with no Agent and no resident session involved. It can't see or reach the Agents. An account turns it on for one box from a computer, and pays for it with voice credit. Proposed in ADR-0027.
+_Avoid_: voice command (that goes to an Agent), brain (a brain is an Agent), assistant, Grok mode (the model may change)
+
 ### Modes
 
 **Mode (模式)**:
@@ -243,6 +247,7 @@ Fixed wording for the App's English UI and English logs. Use these words when wr
 | 语音指令 | voice command | |
 | 常驻会话 | resident session | Not shown to users so far; in the UI the buddy is the one you talk to |
 | 口头回复 | spoken reply | |
+| 聊天 / 和小助手聊天 | chat / Chat with the buddy | Talking to the buddy itself while no Agent waits for the user (ADR-0027, proposed); "Chat with the buddy" is the App's switch for it; never "Grok" in the UI |
 | 对话 | conversation | The settings tab (Conversation) listing voice commands and the buddy's spoken replies; shown only while the resident session is on |
 | 由谁回答 / 自动 | Answered by / Automatic | The brain setting on the Conversation tab: Automatic, Codex or Claude Code; "brain" stays a code word |
 | Anthropic API 密钥 | Anthropic API key | The user's own key for Claude Code; never "Claude key" or "token", and never a Claude subscription |
