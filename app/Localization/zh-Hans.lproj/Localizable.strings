@@ -477,16 +477,16 @@
 
 /* Own keys for spoken replies (ADR-0023) */
 "Your own keys" = "自己的密钥";
-"With your own key, spoken replies in that provider's voices go straight to it, billed to your account there, and never through VibeBuddy." = "填了自己的密钥后，用这家服务商声音的语音回复会直接由它合成，费用记在你在那里的账户上，不经过 VibeBuddy。";
+"Your own keys work without signing in. With a key for spoken replies, each reply in that provider's voices goes straight to it, billed to your account there, and never through VibeBuddy." = "自己的密钥不用登录就能用。填了语音回复的密钥后，用这家服务商声音的回复会直接由它合成，费用记在你在那里的账户上，不经过 VibeBuddy。";
 "Volcano Engine" = "火山引擎";
 "Your own key" = "自己的密钥";
 "Set" = "已设置";
 "Clear" = "清除";
 "ElevenLabs refused your own key. Replies in its voices stay silent until you set another one." = "ElevenLabs 拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
 "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one." = "火山引擎拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
-"When you are signed in, voice commands go through VibeBuddy's voice service and use your voice credit. With your own Groq key, from console.groq.com, your recordings go straight to Groq instead, billed to your account there." = "登录后，语音指令经 VibeBuddy 的语音服务识别，用的是你的语音额度。填上你自己的 Groq 密钥（在 console.groq.com 申请）后，录音改为直接发给 Groq，费用记在你在那里的账户上。";
+"Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit." = "Groq 负责把语音指令识别成文字。填上你自己的 Groq 密钥（在 console.groq.com 申请）后，录音直接发给 Groq，费用记在你在那里的账户上。没有这个密钥时，语音指令要这台电脑登录才能用，用的是你的语音额度。";
 "Groq refused your own key. Voice commands stop until you set another one." = "Groq 拒绝了你自己的密钥。换一个密钥之前，语音指令用不了。";
-"Voice commands need this computer signed in to VibeBuddy, or your own Groq key. Sign in, or set the key under Your own keys, on the General page." = "语音指令需要这台电脑登录 VibeBuddy，或者填上你自己的 Groq 密钥。请在通用页登录，或在“自己的密钥”里填上密钥。";
+"Voice commands need your own Groq key, or this computer signed in to VibeBuddy. Set the key under Your own keys, or sign in, on the General page." = "语音指令需要你自己的 Groq 密钥，或者这台电脑登录 VibeBuddy。请在通用页的“自己的密钥”里填上密钥，或者登录。";
 "Couldn't save your own key: %@" = "保存自己的密钥失败：%@";
 
 /* Making a Character (ADR-0023) */

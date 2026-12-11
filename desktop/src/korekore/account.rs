@@ -106,7 +106,7 @@ impl crate::App {
     /// the daemon knows it.
     fn kk_own_keys(&self, keys: &status::VoiceKeys) -> Element<'_, Message> {
         let mut items: Vec<Element<'_, Message>> = vec![
-            container(note(tr("With your own key, spoken replies in that provider's voices go straight to it, billed to your account there, and never through VibeBuddy.", &[])))
+            container(note(tr("Your own keys work without signing in. With a key for spoken replies, each reply in that provider's voices goes straight to it, billed to your account there, and never through VibeBuddy.", &[])))
                 .padding(Padding::from([12, 16]))
                 .into(),
         ];
@@ -121,7 +121,7 @@ impl crate::App {
         if let Some(groq) = &keys.groq {
             items.push(divider());
             items.push(
-                container(note(tr("When you are signed in, voice commands go through VibeBuddy's voice service and use your voice credit. With your own Groq key, from console.groq.com, your recordings go straight to Groq instead, billed to your account there.", &[])))
+                container(note(tr("Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit.", &[])))
                     .padding(Padding::from([12, 16]))
                     .into(),
             );
