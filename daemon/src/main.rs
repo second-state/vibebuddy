@@ -2045,8 +2045,8 @@ struct ResidentInfo {
     revision: u64,
     /// On, and the user's Codex was last found installed and logged in: voice commands can be taken.
     ready: bool,
-    /// What is missing when it is on but not ready: `codex_missing`, `codex_logged_out`, `claude_missing` or
-    /// `anthropic_key_missing`.
+    /// What is missing when it is on but not ready: `codex_missing`, `codex_logged_out`,
+    /// `codex_auth_link_unavailable`, `claude_missing` or `anthropic_key_missing`.
     problem: Option<resident::Problem>,
     /// The brain voice commands go to while ready: `codex` or `claude`.
     brain: Option<resident::Brain>,
