@@ -495,7 +495,6 @@ impl crate::App {
         let switch_card = self.voice_commands_switch();
         if self.resident_info.as_ref().is_none_or(|info| !info.enabled) {
             return column![switch_card]
-                .push(self.codex_login_card())
                 .push(self.resident_setting_error.as_ref().map(|error| tag(error, theme::KORE_PINK_TEXT)))
                 .push(matches!(self.conversation, Some(Err(client::HistoryError::DaemonDown))).then(|| note(tr("The daemon isn't running. Restart it on the Advanced page.", &[]))))
                 .spacing(14)
@@ -580,8 +579,6 @@ impl crate::App {
             }
         };
         column![switch_card, header]
-            .push(self.resident_setting_error.as_ref().map(|error| tag(error, theme::KORE_PINK_TEXT)))
-            .push(self.codex_login_card())
             .push(key)
             .push(voice_off)
             .push(container(body).height(Length::Fill))
@@ -592,31 +589,6 @@ impl crate::App {
     }
 
     /// Off until the user turns it on: a voice command runs their own Codex or Claude Code, on their account or key.
-    fn codex_login_card(&self) -> Option<Element<'_, Message>> {
-        let info = self.resident_info.as_ref()?;
-        let auth = info.codex_auth.as_ref()?;
-        if auth.state != "pending" && (!info.enabled || info.brain_setting == Some(client::BrainChoice::Claude)) {
-            return None;
-        }
-        let (label, action, detail) = match auth.state.as_str() {
-            "pending" => ("Cancel sign-in", "cancel", "Finish signing in to Codex in your browser."),
-            "signed_in" => ("Sign out of Codex for voice", "logout", "Codex is signed in for VibeBuddy voice commands."),
-            "failed" => ("Sign in to Codex", "login", "Codex sign-in failed. Try again."),
-            "expired" => ("Sign in to Codex", "login", "Codex sign-in expired. Try again."),
-            _ => ("Sign in to Codex", "login", "Sign in once for VibeBuddy. Your other Codex sessions keep their own login."),
-        };
-        Some(
-            card(
-                column![
-                    note(tr(if self.codex_auth_busy { "Contacting Codex…" } else { detail }, &[])),
-                    pill(tr(label, &[]), Fill::Paper, (!self.codex_auth_busy).then_some(Message::CodexAuth(action))),
-                ]
-                .spacing(8),
-            )
-            .into(),
-        )
-    }
-
     fn voice_commands_switch(&self) -> Element<'_, Message> {
         let on = self.resident_info.as_ref().is_some_and(|info| info.enabled);
         let forced = self.resident_info.as_ref().and_then(|info| info.forced) == Some(true);
@@ -664,6 +636,7 @@ impl crate::App {
         };
         card(
             column![key, note(tr("Claude Code answers only with your own Anthropic API key, billed to your Anthropic account; a Claude subscription can't be used here. What you say and your Agents' task titles go to Anthropic.", &[]))]
+                .push(self.resident_setting_error.as_ref().map(|error| tag(error, theme::KORE_PINK_TEXT)))
                 .spacing(8),
         )
         .into()
@@ -672,28 +645,14 @@ impl crate::App {
     fn voice_needs(&self, problem: &client::Problem, choice: Option<client::BrainChoice>) -> Element<'_, Message> {
         let claude = matches!(problem, client::Problem::ClaudeMissing | client::Problem::AnthropicKeyMissing);
         let detail = match problem {
-            client::Problem::CodexMissing => tr(
-                if self.resident_info.as_ref().and_then(|info| info.codex_auth.as_ref()).is_none() {
-                    "Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute."
-                } else {
-                    "Install the Codex CLI, then sign in to Codex here for VibeBuddy voice commands."
-                },
-                &[],
-            ),
-            client::Problem::CodexAuthUnavailable => tr("VibeBuddy cannot prepare its Codex login storage. Check the folder permissions and restart VibeBuddy.", &[]),
-            client::Problem::CodexLoggedOut => tr(
-                if self.resident_info.as_ref().and_then(|info| info.codex_auth.as_ref()).is_none() {
-                    "Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute."
-                } else {
-                    "Sign in to Codex above to let it answer voice commands in VibeBuddy."
-                },
-                &[],
-            ),
+            client::Problem::CodexMissing => tr("Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute.", &[]),
+            client::Problem::CodexLoggedOut => tr("Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute.", &[]),
+            client::Problem::CodexAuthLinkUnavailable => tr("VibeBuddy couldn't link your Codex login. On Windows, turn on Developer Mode in Settings and restart VibeBuddy. If the problem remains, check access to your VibeBuddy and Codex folders.", &[]),
             client::Problem::ClaudeMissing => tr("Voice commands are answered by Claude Code on this computer, and it isn't installed. Install Claude Code; you don't need to sign in to it. This tab notices within half a minute.", &[]),
             client::Problem::AnthropicKeyMissing => tr("Claude Code answers voice commands only with your own Anthropic API key. Add your key above.", &[]),
             client::Problem::Other => tr("The buddy's session isn't available: %@", &[&"?"]),
         };
-        let codex_problem = matches!(problem, client::Problem::CodexMissing | client::Problem::CodexLoggedOut);
+        let codex_problem = matches!(problem, client::Problem::CodexMissing | client::Problem::CodexLoggedOut | client::Problem::CodexAuthLinkUnavailable);
         let install = match problem {
             client::Problem::CodexMissing => Some(link(tr("How to install the Codex CLI", &[]), Message::OpenCodexInstallPage)),
             client::Problem::ClaudeMissing => Some(link(tr("How to install Claude Code", &[]), Message::OpenClaudeInstallPage)),

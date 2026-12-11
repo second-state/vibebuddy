@@ -234,8 +234,6 @@ enum Message {
     PollConversation,
     ConversationPolled(Result<client::ResidentInfo, client::HistoryError>),
     OpenCodexInstallPage,
-    CodexAuth(&'static str),
-    CodexAuthDone(Result<Option<String>, String>),
     OpenClaudeInstallPage,
     OpenAnthropicConsole,
     /// The Voice commands switch.
@@ -379,7 +377,6 @@ struct App {
     anthropic_key_draft: String,
     /// Why the last brain or key change failed.
     resident_setting_error: Option<String>,
-    codex_auth_busy: bool,
     /// The browser was opened to sign in, until the status shows the account signed in.
     signing_in: bool,
     /// Deleting the account waits for a second click, since it can't be undone.
@@ -529,7 +526,6 @@ impl App {
             resident_info: None,
             anthropic_key_draft: String::new(),
             resident_setting_error: None,
-            codex_auth_busy: false,
             signing_in: false,
             confirm_delete_account: false,
             plan_busy: false,
@@ -840,23 +836,6 @@ impl App {
                         self.conversation = Some(Err(client::HistoryError::DaemonDown));
                     }
                     Err(client::HistoryError::Unavailable(_)) => {}
-                }
-            }
-            Message::CodexAuth(action) => {
-                if self.codex_auth_busy { return Task::none(); }
-                self.codex_auth_busy = true;
-                self.resident_setting_error = None;
-                return Task::perform(client::codex_auth(action), Message::CodexAuthDone);
-            }
-            Message::CodexAuthDone(result) => {
-                self.codex_auth_busy = false;
-                match result {
-                    Ok(url) => {
-                        self.resident_setting_error = url.and_then(|url| open_target(std::ffi::OsStr::new(&url)).err());
-                        self.conversation_seen = None;
-                        return Task::done(Message::PollConversation);
-                    }
-                    Err(error) => self.resident_setting_error = Some(error),
                 }
             }
             Message::OpenCodexInstallPage => {

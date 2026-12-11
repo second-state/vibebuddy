@@ -3,7 +3,7 @@
 //! ([`crate::resident_claude`]). Which one is a setting (`codex`, `claude` or `auto`: Codex when it is ready, else
 //! Claude Code when a key is set); each brain keeps its own session for good.
 //!
-//! The daemon drives `codex app-server` over stdio with a separate login, in a Codex home of its own
+//! The daemon drives `codex app-server` over stdio with the user's own login, in a Codex home of its own
 //! (`resident-codex/` in the daemon's state directory) that the user's Codex and the ChatGPT App never list, so they
 //! never take the thread's writer lock: `thread/start` once, `thread/resume` on every later start, `turn/start` per
 //! voice command. The session answers through the `speak`
@@ -17,8 +17,6 @@
 //!
 //! The resident session is never an Activity: should any Codex hooks fire for its thread, [`Resident::owns_hook`]
 //! is how the Codex adapter recognises and drops them.
-
-pub mod auth;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,7 +58,7 @@ const MODEL: &str = "gpt-6-luna";
 const REASONING_EFFORT: &str = "low";
 /// How long a readiness check (is `codex` there, is the user logged in) stands before it is made again.
 pub const READINESS_TTL: Duration = Duration::from_secs(30);
-/// Credentials are stored only in the resident Codex home, by Codex itself.
+/// The login store the resident Codex uses: the user's `auth.json`, linked in (see [`tool_overrides`]).
 const AUTH_STORE: &str = "cli_auth_credentials_store=\"file\"";
 /// Codex's built-in web search (`disabled`, `cached`, `indexed` or `live` in codex 0.162.0): `live`, since the
 /// questions it is for (weather, news, prices) are about now, which a cached index may not have yet.
@@ -117,7 +115,7 @@ impl From<RpcError> for ResidentError {
 pub enum Problem {
     CodexMissing,
     CodexLoggedOut,
-    CodexAuthUnavailable,
+    CodexAuthLinkUnavailable,
     ClaudeMissing,
     AnthropicKeyMissing,
 }
@@ -254,9 +252,7 @@ pub struct Resident {
     state_file: PathBuf,
     /// The Codex home the app-server runs in; the daemon owns it.
     codex_home: PathBuf,
-    auth: Mutex<auth::Flow>,
-    auth_pending: std::sync::atomic::AtomicBool,
-    /// The user's own Codex home, read only for memories; credentials are independent.
+    /// The user's own Codex home, whose login and memories the resident session shares.
     user_codex_home: PathBuf,
     launcher: Launcher,
     activities: Arc<Mutex<ActivityTracker>>,
@@ -291,21 +287,18 @@ impl Resident {
         let dir = state_dir.join("resident");
         let state_file = state_dir.join("resident.json");
         let saved = load(&state_file);
-        // Repair legacy links even when voice commands are disabled.
-        if let Err(error) = prepare_codex_home(&state_dir.join(CODEX_HOME_DIR), &user_codex_home()) {
-            warn!(%error, "cannot migrate the resident Codex login");
+        // Repair the user's Codex even when voice is off or Claude is selected. Never unlink the user's path.
+        #[cfg(windows)]
+        if let Err(error) = remove_legacy_auth_hard_link(&state_dir.join(CODEX_HOME_DIR).join("auth.json")) {
+            warn!(%error, "cannot remove the resident Codex home's legacy auth hard link");
         }
         let canonical_dir = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-        let auth = auth::Flow::recover(&state_dir.join(CODEX_HOME_DIR));
-        let recovery_required = auth.recovery_required;
-        let resident = Self {
+        Self {
             forced,
             dir,
             canonical_dir,
             state_file,
             codex_home: state_dir.join(CODEX_HOME_DIR),
-            auth: Mutex::new(auth),
-            auth_pending: std::sync::atomic::AtomicBool::new(recovery_required),
             user_codex_home: user_codex_home(),
             launcher,
             claude: ClaudeBrain::new(state_dir, crate::resident_claude::Launcher::Claude, activities.clone()),
@@ -321,9 +314,7 @@ impl Resident {
             settings_file: None,
             #[cfg(test)]
             fake_problem: std::sync::Mutex::new(None),
-        };
-        if recovery_required { resident.note(Some(Problem::CodexLoggedOut)); }
-        resident
+        }
     }
 
     /// Keeps the switch, the brain setting and the Anthropic API key in `path` (see [`SETTINGS_FILE`]), reading them now.
@@ -459,7 +450,6 @@ impl Resident {
     /// nothing. Starts no app-server, process or turn: it looks `codex` up as a start would and asks `codex login
     /// status` in the resident Codex home, which reads the login the app-server's `account/read` would.
     pub async fn check_readiness(&self) -> Readiness {
-        self.poll_codex_auth().await;
         if !self.enabled() {
             return self.readiness();
         }
@@ -467,11 +457,12 @@ impl Resident {
         if self.brain_setting() != BrainChoice::Claude
             && !last.checked.is_some_and(|checked| checked.elapsed() < READINESS_TTL)
         {
-            match &self.launcher {
-                Launcher::Codex => self.refresh_codex_login(self.login_problem()).await,
+            let problem = match &self.launcher {
+                Launcher::Codex => self.login_problem().await,
                 #[cfg(test)]
-                Launcher::Fake(_) => self.note(*self.fake_problem.lock().unwrap()),
-            }
+                Launcher::Fake(_) => *self.fake_problem.lock().unwrap(),
+            };
+            self.note(problem);
         } else {
             self.publish();
         }
@@ -488,24 +479,22 @@ impl Resident {
         let Some(program) = find_codex() else { return Some(Problem::CodexMissing) };
         if let Err(error) = prepare_codex_home(&self.codex_home, &self.user_codex_home) {
             warn!(%error, "cannot prepare the resident Codex home to check the login");
-            return Some(Problem::CodexAuthUnavailable);
+            return Some(codex_home_problem());
         }
-        let mut command = codex_command(&program, &self.codex_home);
-        command
+        let status = codex_command(&program, &self.codex_home)
             .args(["-c", AUTH_STORE, "login", "status"])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .kill_on_drop(true);
-        let status = tokio::time::timeout(Duration::from_secs(10), command.status()).await;
+            .status()
+            .await;
         match status {
-            Ok(Ok(status)) if status.success() => None,
-            Ok(Ok(_)) => Some(Problem::CodexLoggedOut),
-            Ok(Err(error)) => {
+            Ok(status) if status.success() => None,
+            Ok(_) => Some(Problem::CodexLoggedOut),
+            Err(error) => {
                 warn!(program = %program.display(), %error, "cannot run codex to check the login");
                 Some(Problem::CodexMissing)
             }
-            Err(_) => Some(Problem::CodexAuthUnavailable),
         }
     }
 
@@ -716,11 +705,15 @@ impl Resident {
     }
 
     async fn start(&self, persona: &Persona) -> Result<Session, ResidentError> {
-        if self.auth_pending.load(std::sync::atomic::Ordering::Acquire) { return Err(ResidentError::NotLoggedIn); }
-        prepare_codex_home(&self.codex_home, &self.user_codex_home)
-            .map_err(|error| ResidentError::Rpc(format!("cannot prepare {}: {error}", self.codex_home.display())))?;
         let (pipes, version) = match &self.launcher {
-            Launcher::Codex => spawn_codex(&self.codex_home).await?,
+            Launcher::Codex => {
+                prepare_codex_home(&self.codex_home, &self.user_codex_home).map_err(|error| {
+                    self.note(Some(codex_home_problem()));
+                    ResidentError::Rpc(format!("cannot prepare {}: {error}", self.codex_home.display()))
+                })?;
+                spawn_codex(&self.codex_home).await?
+            },
+            // The in-memory server supplies its own account state; it needs no real login or symlink rights.
             #[cfg(test)]
             Launcher::Fake(connect) => (connect(), None),
         };
@@ -735,10 +728,17 @@ impl Resident {
         )
         .await?;
         client.notify("initialized").await?;
+        // Only the user's existing login is used; a login flow is never started from here.
         let account = request(&client, "account/read", json!({})).await?;
         if account.get("account").is_none_or(Value::is_null)
             && account.get("requiresOpenaiAuth").and_then(Value::as_bool) != Some(false)
         {
+            if !self.user_codex_home.join("auth.json").exists() {
+                warn!(
+                    codex_home = %self.user_codex_home.display(),
+                    "no auth.json in the user's Codex home: a login kept in the keychain can't be shared with the resident session"
+                );
+            }
             return Err(ResidentError::NotLoggedIn);
         }
         std::fs::create_dir_all(&self.dir)
@@ -1082,8 +1082,6 @@ async fn spawn_codex(codex_home: &Path) -> Result<(Pipes, Option<String>), Resid
 fn codex_command(program: &Path, codex_home: &Path) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
     command.env("CODEX_HOME", codex_home);
-    // Login setup has a deadline too; cancelling a version/MCP probe must reap its process.
-    command.kill_on_drop(true);
     without_window(&mut command);
     command
 }
@@ -1128,8 +1126,9 @@ const FEATURES_OFF: [&str; 16] = [
 ];
 
 /// The config overrides for the resident session's Codex, before MCP servers. Besides the tools:
-/// - `cli_auth_credentials_store="file"`: Codex owns an independent login in the resident home. It is never
-///   linked or copied from the user's login. The Conversation page starts the browser login explicitly.
+/// - `cli_auth_credentials_store="file"`: the login is the user's `auth.json`, linked in (see [`link_auth`]). The
+///   default already, but a keyring store would never find it (keyring entries are keyed by the Codex home's
+///   path) and, on saving, would delete the link.
 /// - `memories.generate_memories=false`: the resident thread is never summarised into memories, should the feature
 ///   come on.
 /// - `skills.include_instructions=false` and `skills.bundled.enabled=false`: no skills. Codex lists the user's
@@ -1228,9 +1227,84 @@ fn user_codex_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default().join(".codex")
 }
 
-/// Prepares private login storage and migrates legacy shared credentials.
+/// A failed link is not a logged-out account: signing in again cannot grant Windows symlink rights.
+fn codex_home_problem() -> Problem {
+    if cfg!(windows) { Problem::CodexAuthLinkUnavailable } else { Problem::CodexLoggedOut }
+}
+
+/// Makes the resident session's Codex home (mode 0700) and links the user's login into it.
 fn prepare_codex_home(codex_home: &Path, user_codex_home: &Path) -> std::io::Result<()> {
-    auth::prepare(codex_home, user_codex_home)
+    // Readiness checks on other threads can prepare the home at the same moment. On Windows one check's remove or
+    // link then fails while another has the file open (os error 32), so the checks take turns.
+    static PREPARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = PREPARING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    std::fs::create_dir_all(codex_home)?;
+    #[cfg(unix)]
+    std::fs::set_permissions(codex_home, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    link_auth(codex_home, user_codex_home)
+}
+
+/// Makes `auth.json` in the resident Codex home a symlink to the user's, so both share one login and either one's
+/// token refresh is the other's. Codex resolves symlinks before atomically replacing credentials, but rejects
+/// multiply linked files. Never fall back to a hard link, even when Windows cannot create a symlink.
+/// Anything else found there (a copy, a link elsewhere) is replaced, on every start. Without a login in the user's
+/// home the link dangles and the session reports "not logged in".
+fn link_auth(codex_home: &Path, user_codex_home: &Path) -> std::io::Result<()> {
+    let link = codex_home.join("auth.json");
+    let target = user_codex_home.join("auth.json");
+    if std::fs::read_link(&link).is_ok_and(|current| current == target) {
+        return Ok(());
+    }
+    match std::fs::remove_file(&link) {
+        Ok(()) => info!("replaced the resident Codex home's auth.json with a link to the user's"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    // Two readiness checks can link at the same moment; the one that comes second finds the link made.
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(&target, &link).or_else(|error| {
+        let made = error.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read_link(&link).is_ok_and(|current| current == target);
+        if made { Ok(()) } else { Err(error) }
+    });
+    // Developer Mode grants the symlink right without running the App as administrator.
+    #[cfg(windows)]
+    return std::os::windows::fs::symlink_file(&target, &link).or_else(|error| {
+        let made = error.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read_link(&link).is_ok_and(|current| current == target);
+        if made { Ok(()) } else { Err(error) }
+    });
+}
+
+/// Remove only a legacy plain, multiply linked resident auth file. Symlinks (even dangling ones), independent
+/// files and directories stay. Opening the entry without following a reparse point also protects its target.
+#[cfg(windows)]
+fn remove_legacy_auth_hard_link(path: &Path) -> std::io::Result<()> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, GetFileInformationByHandle,
+    };
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    if !metadata.is_file() || metadata.file_type().is_symlink() { return Ok(()); }
+    let file = std::fs::File::options().access_mode(FILE_READ_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path)?;
+    // SAFETY: the handle stays open for the call; info is a plain output structure.
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    drop(file);
+    if info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT == 0 && info.nNumberOfLinks > 1 {
+        match std::fs::remove_file(path) {
+            Ok(()) => info!("removed the resident Codex home's legacy auth hard link"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// The user's Codex memory summary (`memories/memory_summary.md`), cut at Codex's own cap; None if there is none.
@@ -1699,23 +1773,148 @@ pub(crate) mod tests {
     }
 
     #[cfg(unix)]
-    #[tokio::test]
-    async fn the_codex_home_is_private_and_preserves_its_own_login() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    #[test]
+    fn the_codex_home_is_private_and_shares_the_users_login_through_a_link() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = temp_dir("home");
         std::fs::create_dir_all(dir.join("user-codex")).unwrap();
         std::fs::write(dir.join("user-codex/auth.json"), "{}").unwrap();
-        std::fs::write(dir.join("user-codex/config.toml"), "model = \"user-model\"\n").unwrap();
-        let resident = resident(&dir, &logged_in(), Arc::default());
         let home = dir.join(CODEX_HOME_DIR);
-        std::fs::write(home.join("auth.json"), b"private login").unwrap();
-        resident.say("hi", &Wearing::default()).await.unwrap();
+        prepare_codex_home(&home, &dir.join("user-codex")).unwrap();
         assert_eq!(std::fs::metadata(&home).unwrap().permissions().mode() & 0o777, 0o700);
-        assert!(!std::fs::symlink_metadata(home.join("auth.json")).unwrap().file_type().is_symlink());
-        assert_eq!(std::fs::metadata(home.join("auth.json")).unwrap().nlink(), 1);
-        assert_eq!(std::fs::read(home.join("auth.json")).unwrap(), b"private login");
-        assert_eq!(std::fs::read(dir.join("user-codex/auth.json")).unwrap(), b"{}");
-        assert!(!home.join("config.toml").exists());
+        assert_eq!(std::fs::read_link(home.join("auth.json")).unwrap(), dir.join("user-codex/auth.json"));
+        // Nothing else is put there: no config.toml.
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copied_or_misdirected_login_is_replaced_by_the_link_on_every_start() {
+        let dir = temp_dir("relink");
+        let (home, user) = (dir.join("home"), dir.join("user"));
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(user.join("auth.json"), "{\"tokens\":\"user\"}").unwrap();
+        let link = home.join("auth.json");
+
+        prepare_codex_home(&home, &user).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), user.join("auth.json"));
+        prepare_codex_home(&home, &user).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), user.join("auth.json"));
+
+        // A diverged copy, as a write by rename would leave behind.
+        std::fs::remove_file(&link).unwrap();
+        std::fs::write(&link, "{\"tokens\":\"stale\"}").unwrap();
+        prepare_codex_home(&home, &user).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), user.join("auth.json"));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "{\"tokens\":\"user\"}");
+
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere.json"), &link).unwrap();
+        prepare_codex_home(&home, &user).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), user.join("auth.json"));
+
+        // A write through the link, as Codex refreshes tokens (truncate and rewrite in place), lands in the user's.
+        let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(&link).unwrap();
+        std::io::Write::write_all(&mut file, b"{}").unwrap();
+        assert_eq!(std::fs::read_to_string(user.join("auth.json")).unwrap(), "{}");
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Without the symlink right, preparing voice must fail without recreating a hard link.
+    #[cfg(windows)]
+    #[test]
+    fn windows_shares_login_only_when_a_symlink_can_be_created() {
+        let dir = temp_dir("windows-link");
+        let (home, user) = (dir.join("home"), dir.join("user"));
+        std::fs::create_dir_all(&user).unwrap();
+        let source = user.join("auth.json");
+        let link = home.join("auth.json");
+        std::fs::write(&source, "user credentials").unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::hard_link(&source, &link).unwrap();
+        let allowed = match prepare_codex_home(&home, &user) {
+            Ok(()) => {
+                assert_eq!(std::fs::read_link(&link).unwrap(), source);
+                assert_eq!(std::fs::read_to_string(&link).unwrap(), "user credentials");
+                true
+            },
+            Err(error) => {
+                assert_eq!(error.raw_os_error(), Some(1314), "only missing symlink rights are expected: {error}");
+                assert!(std::fs::symlink_metadata(&link).is_err());
+                false
+            },
+        };
+        // Concurrent readiness checks neither create hard links nor unlink a working symlink.
+        let threads: Vec<_> = (0..4).map(|_| {
+            let (home, user) = (home.clone(), user.clone());
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    let result = prepare_codex_home(&home, &user);
+                    if allowed { result.unwrap(); }
+                    else { assert_eq!(result.unwrap_err().raw_os_error(), Some(1314)); }
+                }
+            })
+        }).collect();
+        for thread in threads { thread.join().unwrap(); }
+        if allowed {
+            // Startup cleanup must preserve a symlink even if its target has multiple hard links.
+            std::fs::hard_link(&source, user.join("another.json")).unwrap();
+            remove_legacy_auth_hard_link(&link).unwrap();
+            assert_eq!(std::fs::read_link(&link).unwrap(), source);
+            std::fs::remove_file(&source).unwrap();
+            remove_legacy_auth_hard_link(&link).unwrap();
+            assert_eq!(std::fs::read_link(&link).unwrap(), source, "keep a dangling symlink too");
+        } else {
+            assert_eq!(std::fs::read_to_string(&source).unwrap(), "user credentials");
+            assert!(std::fs::symlink_metadata(&link).is_err());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn startup_removes_legacy_hard_links_with_voice_off_and_keeps_the_saved_thread() {
+        let dir = temp_dir("windows-repair");
+        let home = dir.join(CODEX_HOME_DIR);
+        std::fs::create_dir_all(&home).unwrap();
+        // The old target need not still be the user's current auth path to need repair.
+        let source = dir.join("old-user-auth.json");
+        let link = home.join("auth.json");
+        std::fs::write(&source, "user credentials").unwrap();
+        std::fs::hard_link(&source, &link).unwrap();
+        let saved = r#"{"thread_id":"existing-thread","persona":"robot","codex_version":"0.167.0"}"#;
+        std::fs::write(dir.join("resident.json"), saved).unwrap();
+        let resident = Resident::new(false, &dir, Launcher::Codex, Arc::default());
+        assert!(!resident.enabled());
+        assert_eq!(resident.thread_id.lock().unwrap().as_deref(), Some("existing-thread"));
+        assert_eq!(std::fs::read_to_string(dir.join("resident.json")).unwrap(), saved);
+        assert!(!link.exists());
+        assert_eq!(std::fs::read_to_string(&source).unwrap(), "user credentials");
+        // Idempotent, and a separate resident login must not be removed merely by starting the daemon.
+        remove_legacy_auth_hard_link(&link).unwrap();
+        std::fs::write(&link, "independent credentials").unwrap();
+        let _again = Resident::new(false, &dir, Launcher::Codex, Arc::default());
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "independent credentials");
+        std::fs::remove_file(&link).unwrap();
+        std::fs::create_dir(&link).unwrap();
+        remove_legacy_auth_hard_link(&link).unwrap();
+        assert!(link.is_dir());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_failed_auth_link_reports_a_problem_without_starting_codex() {
+        let dir = temp_dir("windows-link-problem");
+        let resident = Resident::new(true, &dir, Launcher::Codex, Arc::default());
+        // An obstructing directory fails home preparation even when the test runner has symlink rights.
+        std::fs::create_dir_all(resident.codex_home.join("auth.json")).unwrap();
+        assert!(matches!(resident.start(&robot()).await, Err(ResidentError::Rpc(_))));
+        assert_eq!(resident.readiness().problem, Some(Problem::CodexAuthLinkUnavailable));
+        assert!(!resident.readiness().ready());
+        assert_eq!(serde_json::to_value(codex_home_problem()).unwrap(), "codex_auth_link_unavailable");
         let _ = std::fs::remove_dir_all(dir);
     }
 

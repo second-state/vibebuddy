@@ -201,33 +201,9 @@ pub async fn restart_daemon() -> Result<(), String> {
     post("/v1/daemon/restart", None).await
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct CodexAuthStatus {
-    pub state: String,
-}
-
-/// Explicitly change the private voice login. The browser URL is returned only on a login action.
-pub async fn codex_auth(action: &'static str) -> Result<Option<String>, String> {
-    let response = reqwest::Client::new()
-        .post(format!("{BASE}/v1/resident/codex/auth"))
-        .json(&serde_json::json!({"action": action}))
-        .timeout(Duration::from_secs(70))
-        .send()
-        .await
-        .map_err(|error| error.to_string())?;
-    let status = response.status();
-    let answer: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
-    if !status.is_success() {
-        return Err(answer.get("message").and_then(serde_json::Value::as_str).unwrap_or("Codex login failed").to_owned());
-    }
-    Ok(answer.get("url").and_then(serde_json::Value::as_str).map(str::to_owned))
-}
-
 /// `GET /v1/resident`.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ResidentInfo {
-    #[serde(default)]
-    pub codex_auth: Option<CodexAuthStatus>,
     /// Voice commands (in beta) are on: the user's switch, or `VIBEBUDDY_RESIDENT_SESSION=1`.
     pub enabled: bool,
     /// `VIBEBUDDY_RESIDENT_SESSION=1` keeps them on, so the switch can't turn them off. None from an older daemon,
@@ -275,7 +251,7 @@ impl ResidentInfo {
 pub enum Problem {
     CodexMissing,
     CodexLoggedOut,
-    CodexAuthUnavailable,
+    CodexAuthLinkUnavailable,
     ClaudeMissing,
     AnthropicKeyMissing,
     /// A reason this app doesn't know yet.
@@ -647,7 +623,7 @@ mod tests {
     fn the_resident_info_reads_its_revision_and_problem_and_an_older_daemons_without_them() {
         let parse = |json: &str| serde_json::from_str::<ResidentInfo>(json).unwrap();
         let older = parse(r#"{"enabled":true,"thread_id":null}"#);
-        let nothing = ResidentInfo { enabled: true, forced: None, revision: None, problem: None, brain_setting: None, anthropic_key_set: None, voice_off: None, codex_auth: None };
+        let nothing = ResidentInfo { enabled: true, forced: None, revision: None, problem: None, brain_setting: None, anthropic_key_set: None, voice_off: None };
         assert_eq!(older, nothing);
         assert_eq!(parse(r#"{"enabled":false,"forced":false}"#).forced, Some(false), "the switch is off and the variable unset");
         let ready = parse(r#"{"enabled":true,"thread_id":"t1","revision":7,"ready":true,"problem":null}"#);
@@ -656,9 +632,8 @@ mod tests {
         assert_eq!(missing.problem, Some(Problem::CodexMissing));
         let logged_out = parse(r#"{"enabled":true,"thread_id":null,"revision":0,"ready":false,"problem":"codex_logged_out"}"#);
         assert_eq!(logged_out.problem, Some(Problem::CodexLoggedOut));
-        let login = parse(r#"{"enabled":true,"codex_auth":{"state":"pending"},"problem":"codex_auth_unavailable"}"#);
-        assert_eq!(login.codex_auth.unwrap().state, "pending");
-        assert_eq!(login.problem, Some(Problem::CodexAuthUnavailable));
+        let link = parse(r#"{"enabled":true,"ready":false,"problem":"codex_auth_link_unavailable"}"#);
+        assert_eq!(link.problem, Some(Problem::CodexAuthLinkUnavailable));
         let later = parse(r#"{"enabled":true,"thread_id":null,"revision":0,"ready":false,"problem":"something_new"}"#);
         assert_eq!(later.problem, Some(Problem::Other));
     }

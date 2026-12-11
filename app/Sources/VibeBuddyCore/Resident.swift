@@ -1,12 +1,7 @@
 import Foundation
 
 /// `GET /v1/resident`: whether voice commands (in beta) are on, by the user's switch or `VIBEBUDDY_RESIDENT_SESSION=1`.
-public struct CodexVoiceAuth: Decodable, Equatable {
-    public var state: String
-}
-
 public struct ResidentInfo: Decodable, Equatable {
-    public var codexAuth: CodexVoiceAuth?
     public var enabled: Bool
     /// `VIBEBUDDY_RESIDENT_SESSION=1` keeps voice commands on, so the switch can't turn them off. Nil from an older
     /// daemon, which had only that variable.
@@ -30,7 +25,6 @@ public struct ResidentInfo: Decodable, Equatable {
     public var voiceOff: String?
 
     enum CodingKeys: String, CodingKey {
-        case codexAuth = "codex_auth"
         case enabled
         case forced
         case threadId = "thread_id"
@@ -44,7 +38,6 @@ public struct ResidentInfo: Decodable, Equatable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        codexAuth = try container.decodeIfPresent(CodexVoiceAuth.self, forKey: .codexAuth)
         enabled = try container.decode(Bool.self, forKey: .enabled)
         forced = try container.decodeIfPresent(Bool.self, forKey: .forced)
         threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
@@ -85,7 +78,7 @@ public enum ResidentBrainChoice: String, CaseIterable, Equatable {
 public enum ResidentProblem: Equatable, Decodable {
     case codexMissing
     case codexLoggedOut
-    case codexAuthUnavailable
+    case codexAuthLinkUnavailable
     case claudeMissing
     case anthropicKeyMissing
     case other(String)
@@ -94,7 +87,7 @@ public enum ResidentProblem: Equatable, Decodable {
         switch try decoder.singleValueContainer().decode(String.self) {
         case "codex_missing": self = .codexMissing
         case "codex_logged_out": self = .codexLoggedOut
-        case "codex_auth_unavailable": self = .codexAuthUnavailable
+        case "codex_auth_link_unavailable": self = .codexAuthLinkUnavailable
         case "claude_missing": self = .claudeMissing
         case "anthropic_key_missing": self = .anthropicKeyMissing
         case let other: self = .other(other)
