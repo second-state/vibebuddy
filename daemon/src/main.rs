@@ -318,6 +318,7 @@ async fn main() {
     state.account = account;
     state.state_dir = config::state_dir();
     if let Some(dir) = &state.state_dir {
+        state.hooks_seen = Arc::new(Mutex::new(HooksSeen::load(&dir.join(HooksSeen::FILE))));
         state.written = Arc::new(Mutex::new(persona::Written::load(&dir.join(persona::RECORD_FILE))));
     }
     state.resident =state.state_dir.as_deref().map(|dir| {
@@ -1892,6 +1893,20 @@ async fn post_event(
     }
 }
 
+/// Notes that an agent's hook arrived, and keeps it in the state directory so a restart doesn't forget it.
+async fn saw_hook(state: &AppState, slot: fn(&mut HooksSeen) -> &mut Option<chrono::DateTime<chrono::Local>>) {
+    let changed = {
+        let mut seen = state.hooks_seen.lock().await;
+        HooksSeen::mark(slot(&mut seen), chrono::Local::now()).then(|| seen.clone())
+    };
+    if let (Some(seen), Some(dir)) = (changed, &state.state_dir)
+        && let Err(error) = seen.save(&dir.join(HooksSeen::FILE))
+    {
+        warn!(%error, "couldn't save when the agents last sent a hook");
+    }
+    state.notify_status();
+}
+
 async fn post_codex_hook(
     State(state): State<AppState>,
     Json(hook): Json<CodexHook>,
@@ -1906,8 +1921,7 @@ async fn post_codex_hook(
             Json(ApiResponse { accepted: true, message: "resident session, ignored".to_owned() }),
         );
     }
-    state.hooks_seen.lock().await.codex = Some(chrono::Local::now());
-    state.notify_status();
+    saw_hook(&state, |seen| &mut seen.codex).await;
     let event = {
         let mut tracker = state.activities.lock().await;
         let mut titles = state.titles.lock().await;
@@ -1933,8 +1947,7 @@ async fn post_claude_hook(
             Json(ApiResponse { accepted: true, message: "resident session, ignored".to_owned() }),
         );
     }
-    state.hooks_seen.lock().await.claude = Some(chrono::Local::now());
-    state.notify_status();
+    saw_hook(&state, |seen| &mut seen.claude).await;
     let event = {
         let mut tracker = state.activities.lock().await;
         let mut titles = state.titles.lock().await;
@@ -1950,18 +1963,13 @@ async fn post_agent_hook(
     State(state): State<AppState>,
     Json(hook): Json<AgentHook>,
 ) -> (StatusCode, Json<ApiResponse>) {
-    {
-        let mut seen = state.hooks_seen.lock().await;
-        let now = Some(chrono::Local::now());
-        match hook.agent.as_str() {
-            "opencode" => seen.opencode = now,
-            "copilot" => seen.copilot = now,
-            "pi" => seen.pi = now,
-            "antigravity" => seen.antigravity = now,
-            _ => {}
-        }
+    match hook.agent.as_str() {
+        "opencode" => saw_hook(&state, |seen| &mut seen.opencode).await,
+        "copilot" => saw_hook(&state, |seen| &mut seen.copilot).await,
+        "pi" => saw_hook(&state, |seen| &mut seen.pi).await,
+        "antigravity" => saw_hook(&state, |seen| &mut seen.antigravity).await,
+        _ => state.notify_status(),
     }
-    state.notify_status();
     let event = {
         let mut tracker = state.activities.lock().await;
         let mut titles = state.titles.lock().await;
@@ -2886,6 +2894,26 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         panic!("event {index} never showed up");
+    }
+
+    #[tokio::test]
+    async fn the_last_hook_time_outlives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("vibebuddy-hooks-seen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut state = test_state(Arc::new(RecordingTransport::default()));
+        state.state_dir = Some(dir.clone());
+        let hook: CodexHook = serde_json::from_value(serde_json::json!({
+            "session_id": "work",
+            "turn_id": "t1",
+            "hook_event_name": "UserPromptSubmit",
+            "cwd": "/work/vibe-buddy",
+        }))
+        .unwrap();
+        let _ = post_codex_hook(State(state.clone()), Json(hook)).await;
+        let seen = state.hooks_seen.lock().await.clone();
+        assert!(seen.codex.is_some());
+        assert_eq!(HooksSeen::load(&dir.join(HooksSeen::FILE)), seen, "a restarted daemon reads it back");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

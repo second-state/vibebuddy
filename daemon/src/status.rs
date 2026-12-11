@@ -1,8 +1,10 @@
 //! Everything the app sees comes from here: link, device, today's stats, integrations, the operation in progress.
 //! The device's mode, firmware build id and current voice are all read from its diagnostic lines.
 
-use chrono::{DateTime, Local};
-use serde::Serialize;
+use std::path::Path;
+
+use chrono::{DateTime, Local, TimeDelta};
+use serde::{Deserialize, Serialize};
 
 use crate::activity::TodaySummary;
 use crate::config::Config;
@@ -376,8 +378,10 @@ impl DeviceState {
     }
 }
 
-/// When each of the two agents last sent a hook.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+/// When each agent last sent a hook. Kept in [`HooksSeen::FILE`], so a restart doesn't show every agent as
+/// waiting for its first event.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
 pub struct HooksSeen {
     pub codex: Option<DateTime<Local>>,
     pub claude: Option<DateTime<Local>>,
@@ -385,6 +389,29 @@ pub struct HooksSeen {
     pub copilot: Option<DateTime<Local>>,
     pub pi: Option<DateTime<Local>>,
     pub antigravity: Option<DateTime<Local>>,
+}
+
+impl HooksSeen {
+    pub const FILE: &str = "hooks-seen.json";
+
+    pub fn load(path: &Path) -> Self {
+        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(path, serde_json::to_string_pretty(self).map_err(std::io::Error::other)?)
+    }
+
+    /// Records a hook at `now` in `slot`. True when the file is worth writing: the first hook, or a minute since
+    /// the last one. The app shows the time to the minute, and hooks can come many times a second.
+    pub fn mark(slot: &mut Option<DateTime<Local>>, now: DateTime<Local>) -> bool {
+        let stale = slot.is_none_or(|last| now - last >= TimeDelta::minutes(1));
+        *slot = Some(now);
+        stale
+    }
 }
 
 /// The device operation in progress: writing a voice pack or flashing firmware, only one at a time.
@@ -466,6 +493,16 @@ mod tests {
 
     fn line(text: &str) -> DeviceMessage {
         DeviceMessage::Line(text.to_owned())
+    }
+
+    #[test]
+    fn a_hook_time_is_written_once_a_minute_at_most() {
+        let start = Local::now();
+        let mut slot = None;
+        assert!(HooksSeen::mark(&mut slot, start), "the first hook");
+        assert!(!HooksSeen::mark(&mut slot, start + TimeDelta::seconds(30)));
+        assert_eq!(slot, Some(start + TimeDelta::seconds(30)), "the time still moves on");
+        assert!(HooksSeen::mark(&mut slot, start + TimeDelta::seconds(95)));
     }
 
     #[test]
