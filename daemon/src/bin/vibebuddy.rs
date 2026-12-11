@@ -67,6 +67,9 @@ fn resident(limit: usize) -> Result<(), String> {
     match info["problem"].as_str() {
         Some("codex_missing") => eprintln!("voice is off: Codex isn't installed (https://learn.chatgpt.com/docs/codex/cli)"),
         Some("codex_logged_out") => eprintln!("voice is off: Codex isn't logged in; run `codex login`"),
+        Some("codex_auth_link_unavailable") => return Err(
+            "voice is off: VibeBuddy couldn't link your Codex login. On Windows, turn on Developer Mode in Settings and restart VibeBuddy. If the problem remains, check access to your VibeBuddy and Codex folders.".to_owned()
+        ),
         Some("claude_missing") => eprintln!("voice is off: Claude Code isn't installed (https://code.claude.com/docs/en/setup)"),
         Some("anthropic_key_missing") => eprintln!("voice is off: no Anthropic API key is set for Claude Code (Settings → Conversation)"),
         _ => {}

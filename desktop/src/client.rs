@@ -251,6 +251,7 @@ impl ResidentInfo {
 pub enum Problem {
     CodexMissing,
     CodexLoggedOut,
+    CodexAuthLinkUnavailable,
     ClaudeMissing,
     AnthropicKeyMissing,
     /// A reason this app doesn't know yet.
@@ -631,6 +632,8 @@ mod tests {
         assert_eq!(missing.problem, Some(Problem::CodexMissing));
         let logged_out = parse(r#"{"enabled":true,"thread_id":null,"revision":0,"ready":false,"problem":"codex_logged_out"}"#);
         assert_eq!(logged_out.problem, Some(Problem::CodexLoggedOut));
+        let link = parse(r#"{"enabled":true,"ready":false,"problem":"codex_auth_link_unavailable"}"#);
+        assert_eq!(link.problem, Some(Problem::CodexAuthLinkUnavailable));
         let later = parse(r#"{"enabled":true,"thread_id":null,"revision":0,"ready":false,"problem":"something_new"}"#);
         assert_eq!(later.problem, Some(Problem::Other));
     }

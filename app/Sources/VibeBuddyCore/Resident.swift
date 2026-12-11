@@ -78,6 +78,7 @@ public enum ResidentBrainChoice: String, CaseIterable, Equatable {
 public enum ResidentProblem: Equatable, Decodable {
     case codexMissing
     case codexLoggedOut
+    case codexAuthLinkUnavailable
     case claudeMissing
     case anthropicKeyMissing
     case other(String)
@@ -86,6 +87,7 @@ public enum ResidentProblem: Equatable, Decodable {
         switch try decoder.singleValueContainer().decode(String.self) {
         case "codex_missing": self = .codexMissing
         case "codex_logged_out": self = .codexLoggedOut
+        case "codex_auth_link_unavailable": self = .codexAuthLinkUnavailable
         case "claude_missing": self = .claudeMissing
         case "anthropic_key_missing": self = .anthropicKeyMissing
         case let other: self = .other(other)

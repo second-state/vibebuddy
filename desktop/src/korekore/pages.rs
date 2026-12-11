@@ -647,11 +647,12 @@ impl crate::App {
         let detail = match problem {
             client::Problem::CodexMissing => tr("Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute.", &[]),
             client::Problem::CodexLoggedOut => tr("Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute.", &[]),
+            client::Problem::CodexAuthLinkUnavailable => tr("VibeBuddy couldn't link your Codex login. On Windows, turn on Developer Mode in Settings and restart VibeBuddy. If the problem remains, check access to your VibeBuddy and Codex folders.", &[]),
             client::Problem::ClaudeMissing => tr("Voice commands are answered by Claude Code on this computer, and it isn't installed. Install Claude Code; you don't need to sign in to it. This tab notices within half a minute.", &[]),
             client::Problem::AnthropicKeyMissing => tr("Claude Code answers voice commands only with your own Anthropic API key. Add your key above.", &[]),
             client::Problem::Other => tr("The buddy's session isn't available: %@", &[&"?"]),
         };
-        let codex_problem = matches!(problem, client::Problem::CodexMissing | client::Problem::CodexLoggedOut);
+        let codex_problem = matches!(problem, client::Problem::CodexMissing | client::Problem::CodexLoggedOut | client::Problem::CodexAuthLinkUnavailable);
         let install = match problem {
             client::Problem::CodexMissing => Some(link(tr("How to install the Codex CLI", &[]), Message::OpenCodexInstallPage)),
             client::Problem::ClaudeMissing => Some(link(tr("How to install Claude Code", &[]), Message::OpenClaudeInstallPage)),

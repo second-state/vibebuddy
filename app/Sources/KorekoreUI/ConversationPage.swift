@@ -244,6 +244,8 @@ public struct KorekoreConversationPage: View {
                     KNote(String(localized: "Voice commands are answered by Codex on this computer, and it isn't installed. Install the Codex CLI, then sign in with `codex login`. This tab notices within half a minute."))
                 case .codexLoggedOut:
                     KNote(String(localized: "Voice commands are answered by Codex on this computer, and it isn't signed in. Run `codex login` in a terminal and sign in. This tab notices within half a minute."))
+                case .codexAuthLinkUnavailable:
+                    KNote(String(localized: "VibeBuddy couldn't link your Codex login. On Windows, turn on Developer Mode in Settings and restart VibeBuddy. If the problem remains, check access to your VibeBuddy and Codex folders."))
                 case .claudeMissing:
                     KNote(String(localized: "Voice commands are answered by Claude Code on this computer, and it isn't installed. Install Claude Code; you don't need to sign in to it. This tab notices within half a minute."))
                 case .anthropicKeyMissing:
@@ -251,7 +253,7 @@ public struct KorekoreConversationPage: View {
                 case .other(let why):
                     KNote(String(localized: "The buddy's session isn't available: \(why)"))
                 }
-                if latest?.brainSetting == .auto, problem == .codexMissing || problem == .codexLoggedOut {
+                if latest?.brainSetting == .auto, problem == .codexMissing || problem == .codexLoggedOut || problem == .codexAuthLinkUnavailable {
                     KNote(String(localized: "Or let Claude Code answer, with your own Anthropic API key: add it above."))
                 }
                 if problem == .codexMissing {

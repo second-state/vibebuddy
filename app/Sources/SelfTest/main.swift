@@ -530,6 +530,8 @@ do {
     check(missing.problem == .codexMissing, "resident info says Codex is missing")
     let loggedOut = try StatusCoding.decoder().decode(ResidentInfo.self, from: Data(#"{"enabled":true,"problem":"codex_logged_out","ready":false,"revision":0,"thread_id":null}"#.utf8))
     check(loggedOut.problem == .codexLoggedOut, "resident info says Codex is logged out")
+    let link = try StatusCoding.decoder().decode(ResidentInfo.self, from: Data(#"{"enabled":true,"problem":"codex_auth_link_unavailable","ready":false,"revision":0,"thread_id":null}"#.utf8))
+    check(link.problem == .codexAuthLinkUnavailable, "resident info distinguishes a failed auth link from a logged-out account")
     let later = try StatusCoding.decoder().decode(ResidentInfo.self, from: Data(#"{"enabled":true,"problem":"something_new","ready":false,"revision":0,"thread_id":null}"#.utf8))
     check(later.problem == .other("something_new"), "an unknown problem still decodes")
     check(later.brainSetting == nil && later.anthropicKeySet == nil, "an older daemon has no brain setting")
