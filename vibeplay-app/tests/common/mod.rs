@@ -4,7 +4,6 @@
 #![allow(dead_code, reason = "each test binary uses some of it")]
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use ed25519_dalek::SigningKey;
 use qapp::host;
@@ -21,27 +20,13 @@ pub const DESK: [u8; 32] = [11; 32];
 /// Where the computer connects from.
 pub const PEER: &str = "192.168.1.20:51234";
 
-/// The tests' wall clock, in seconds: it moves only when a test moves it.
-pub static WALL: AtomicI64 = AtomicI64::new(1_000_000);
-
-pub fn wall() -> i64 {
-    WALL.load(Ordering::SeqCst)
-}
-
-/// Moves the tests' wall clock on.
-pub fn later(seconds: i64) {
-    WALL.fetch_add(seconds, Ordering::SeqCst);
-}
-
 pub fn fresh() -> App {
     for name in ["identity", "computers", "settings", "tally"] {
         let _ = host::data_delete(name);
     }
     conn_sent();
     conn_closed();
-    let mut app = App::new();
-    app.wall = wall;
-    app
+    App::new()
 }
 
 pub fn sent() -> Vec<String> {

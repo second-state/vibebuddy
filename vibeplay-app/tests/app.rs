@@ -63,20 +63,20 @@ fn off_the_screen_the_pairing_screen_goes_away() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let mut app = fresh();
     press(&mut app, key::A);
-    for _ in 0..3 {
-        steps(&mut app, 120);
-        later(2);
-        app.step(0);
-        assert!(app.server.code().is_some(), "in front, at 60 frames a second, it stays");
-    }
-    steps(&mut app, 4);
-    later(2);
-    app.step(0);
-    assert_eq!(app.server.code(), None, "behind another app QingOS runs it 2 frames a second: the code is gone");
+    steps(&mut app, 600);
+    assert!(app.server.code().is_some(), "in front it stays");
+    app.front(false);
+    assert_eq!(app.server.code(), None, "behind another app, or with the lid shut, the code is gone");
     press(&mut app, key::A);
-    later(3600);
-    app.step(0);
-    assert_eq!(app.server.code(), None, "the lid was shut");
+    assert_eq!(app.server.code(), None, "and no key brings it back until the app is in front again");
+    app.front(true);
+    press(&mut app, key::A);
+    assert!(app.server.code().is_some());
+    qapp::full::native::set_front(false);
+    let mut app = fresh();
+    press(&mut app, key::A);
+    qapp::full::native::set_front(true);
+    assert_eq!(app.server.code(), None, "started behind: QingOS says so at once");
 }
 
 #[test]

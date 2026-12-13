@@ -19,9 +19,6 @@ const HOLD_FRAMES: u64 = 45;
 pub const NO_LINK_MS: u64 = 15_000;
 /// The box's frame: 320 × 240, two bytes a pixel.
 const SMALL_BYTES: usize = 320 * 240 * 2;
-/// QingOS runs the app 60 frames a second in front and 2 behind another app (QingOS ADR 0042), and none with the lid
-/// shut. Fewer frames than this in two seconds or more of the wall clock: the app is not on the screen.
-const FRONT_FRAMES: u64 = 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuItem {
@@ -59,14 +56,8 @@ pub struct App {
     shown: Vec<u8>,
     big: Vec<u8>,
     fresh: bool,
-    /// The wall clock in seconds: QingOS's, or a test's.
-    pub wall: fn() -> i64,
-    /// A wall-clock second and the frame count then, to tell whether the app is on the screen.
-    pace: (i64, u64),
-}
-
-fn wall() -> i64 {
-    host::now().0
+    /// On the screen and getting the keys (QingOS ADR 0082).
+    front: bool,
 }
 
 fn random(bytes: &mut [u8]) {
@@ -135,8 +126,7 @@ impl App {
             shown: vec![0; SMALL_BYTES],
             big: vec![0; BIG_BYTES],
             fresh: true,
-            wall,
-            pace: (wall(), 0),
+            front: qapp::full::front(),
         };
         app.answer_mdns();
         app
@@ -257,17 +247,19 @@ impl App {
         self.menu.is_none() && (self.server.code().is_some() || self.server.computers().is_empty() || self.heard.is_none())
     }
 
-    /// Off the screen (behind another app, or the lid was shut) the pairing screen goes away: nobody reads its code.
-    fn check_front(&mut self) {
-        let wall = (self.wall)();
-        let (since, frames) = self.pace;
-        if wall < since {
-            self.pace = (wall, self.frames);
-        } else if wall - since >= 2 {
-            if self.frames - frames < FRONT_FRAMES {
-                self.server.hide_code();
-            }
-            self.pace = (wall, self.frames);
+    /// Brings up the pairing screen, only while the app is on the screen: only there does a person read the code.
+    fn show_code(&mut self) {
+        if self.front {
+            self.server.show_code(self.now());
+        }
+    }
+
+    /// QingOS says the app came to the front or left it (QingOS ADR 0082). Off the screen (behind another app or a
+    /// system layer, or the lid shut) the pairing screen goes away: nobody reads its code.
+    pub fn front(&mut self, on: bool) {
+        self.front = on;
+        if !on {
+            self.server.hide_code();
         }
     }
 
@@ -275,7 +267,6 @@ impl App {
     pub fn step(&mut self, buttons: u32) {
         self.frames += 1;
         self.keys.set(buttons);
-        self.check_front();
         let now = self.now();
         let out = self.server.tick(now);
         self.carry_out(out);
@@ -306,7 +297,7 @@ impl App {
         if self.server.computers().is_empty() {
             // Not paired: A brings up the pairing screen. Only a key opens pairing, so only a person at the VibePlay.
             if k.pressed(key::A) {
-                self.server.show_code(self.now());
+                self.show_code();
             }
             if k.pressed(key::X) {
                 self.open_menu(Menu { at: 0, confirm: false });
@@ -418,7 +409,7 @@ impl App {
         if k.pressed(key::A) {
             match MENU[menu.at] {
                 MenuItem::Pair => {
-                    self.server.show_code(self.now());
+                    self.show_code();
                     return self.close_menu();
                 }
                 MenuItem::Forget => menu.confirm = true,
