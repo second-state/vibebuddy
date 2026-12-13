@@ -35,6 +35,7 @@ qapp::main!(|app| {
             Event::Conn { id, what: Conn::Line(text) } => r.app.conn_line(id, &text),
             Event::Conn { id, what: Conn::Close } => r.app.conn_close(id),
             Event::Mute { on } => r.app.system_muted = on,
+            Event::Front { on } => r.app.front(on),
             _ => {}
         })
     });
