@@ -1,4 +1,4 @@
-//! The VibePlay's own screens, which the box has no need of: the pairing code, and looking for a computer
+//! The VibePlay's own screens, which the box has no need of: not paired, the pairing code, and looking for a computer
 //! (docs/vibeplay.md). One drawing for each set of screens, made of the box's own parts: its canvas, its type, its
 //! colours, Kore's sprites, and the robot as the firmware's Display draws it.
 
@@ -28,9 +28,10 @@ const ROBOT_AT: (i32, i32, i32, i32) = (104, 28, 112, 128);
 /// One of the VibePlay's own screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Own<'a> {
-    /// Waiting to be paired: the code, and the name the computer lists it by. `back`: it has computers already, so B
-    /// goes back.
-    Pairing { code: &'a str, name: &'a str, back: bool },
+    /// No computer paired, and the pairing screen is down: A brings it up. `name`: what the computer lists it by.
+    NotPaired { name: &'a str },
+    /// The pairing screen: the code, and the name the computer lists it by. Pairing is open only while it is up.
+    Pairing { code: &'a str, name: &'a str },
     /// Paired, and no computer has connected since the app started.
     Looking { name: &'a str },
 }
@@ -122,8 +123,8 @@ fn robot_hint(canvas: &mut Canvas, x: i32, y: i32, key: &[u8], action: &[u8]) ->
 
 fn hints(own: Own) -> Vec<(&'static [u8], &'static [u8])> {
     match own {
-        Own::Pairing { back: true, .. } => vec![(b"B", b"BACK"), (b"X", b"MENU")],
-        Own::Pairing { back: false, .. } => Vec::new(),
+        Own::NotPaired { .. } => vec![(b"A", b"PAIR"), (b"X", b"MENU")],
+        Own::Pairing { .. } => vec![(b"B", b"BACK"), (b"X", b"MENU")],
         Own::Looking { .. } => vec![(b"X", b"MENU")],
     }
 }
@@ -149,7 +150,7 @@ impl OwnScreens {
         self.display.tick(&mut self.lcd, &scene);
         let mut canvas = Canvas::new(frame);
         canvas.fill_rect(0, 0, WIDTH, 240, ROBOT_BACKGROUND);
-        let bar = if matches!(own, Own::Pairing { .. }) { ROBOT_INPUT } else { ROBOT_READY };
+        let bar = if matches!(own, Own::Looking { .. }) { ROBOT_READY } else { ROBOT_INPUT };
         canvas.fill_rect(0, 0, WIDTH, 4, bar);
         canvas.draw_text_centered(12, b"VibeBuddy", 2, ROBOT_TEXT);
         // The robot from the box's idle screen, on the left.
@@ -164,7 +165,14 @@ impl OwnScreens {
         let left = 120;
         let device = upper(DEVICE);
         match own {
-            Own::Pairing { code, name, .. } => {
+            Own::NotPaired { name } => {
+                canvas.draw_text(left, 46, b"NOT PAIRED", 2, ROBOT_TEXT, 16);
+                canvas.draw_text(left, 110, b"PRESS A TO SHOW A PAIRING", 1, ROBOT_TEXT, 32);
+                canvas.draw_text(left, 122, b"CODE, THEN TYPE IT INTO", 1, ROBOT_TEXT, 32);
+                canvas.draw_text(left, 134, b"VIBEBUDDY ON YOUR COMPUTER.", 1, ROBOT_TEXT, 32);
+                kt::draw(&mut canvas, &TYPE_11, left, 154, name.as_bytes(), ROBOT_MUTED, WIDTH - left - 4);
+            }
+            Own::Pairing { code, name } => {
                 canvas.draw_text(left, 46, b"PAIR", 2, ROBOT_MUTED, 16);
                 canvas.draw_text(left, 68, grouped(code).as_bytes(), 4, ROBOT_INPUT, 7);
                 canvas.draw_text(left, 110, b"ON YOUR COMPUTER, OPEN", 1, ROBOT_TEXT, 32);
@@ -197,7 +205,7 @@ impl OwnScreens {
 
 fn korekore(own: Own, now: u32, frame: &mut [u8]) {
     let mut canvas = Canvas::new(frame);
-    let pairing = matches!(own, Own::Pairing { .. });
+    let pairing = !matches!(own, Own::Looking { .. });
     let color = if pairing { SUN } else { SKY };
     canvas.fill_rect(0, 0, WIDTH, 240, BOX_GROUND);
     canvas.fill_rect(0, 0, WIDTH, 3, color);
@@ -218,7 +226,15 @@ fn korekore(own: Own, now: u32, frame: &mut [u8]) {
     let left = 104;
     let right = 312;
     match own {
-        Own::Pairing { code, name, .. } => {
+        Own::NotPaired { name } => {
+            kt::draw(&mut canvas, &TYPE_9, left, 11, b"NOT PAIRED", BOX_TEXT_MUTED, 200);
+            kt::draw(&mut canvas, &TYPE_16, left, 30, format!("Pair this {DEVICE}").as_bytes(), BOX_TEXT, right - left);
+            kt::draw(&mut canvas, &TYPE_10, left, 104, b"Press A to show a pairing code,", BOX_TEXT_MUTED, right - left);
+            kt::draw(&mut canvas, &TYPE_10, left, 118, b"then type it into VibeBuddy", BOX_TEXT_MUTED, right - left);
+            kt::draw(&mut canvas, &TYPE_10, left, 132, b"on your computer.", BOX_TEXT_MUTED, right - left);
+            kt::draw(&mut canvas, &TYPE_11, left, 158, name.as_bytes(), BOX_TEXT, right - left);
+        }
+        Own::Pairing { code, name } => {
             kt::draw(&mut canvas, &TYPE_9, left, 11, b"PAIRING", BOX_TEXT_MUTED, 200);
             kt::draw(&mut canvas, &TYPE_16, left, 30, format!("Pair this {DEVICE}").as_bytes(), BOX_TEXT, right - left);
             kt::draw(&mut canvas, &TYPE_30, left, 58, grouped(code).as_bytes(), SUN, right - left);

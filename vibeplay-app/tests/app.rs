@@ -21,20 +21,78 @@ fn a_new_vibeplay_makes_its_key_and_answers_mdns() {
     let (instance, txt) = mdns().unwrap();
     let key = app.server.identity().key();
     assert_eq!(instance, format!("VibePlay {}", &key[..8]));
-    assert_eq!(txt, vec![("key".into(), key.clone()), ("name".into(), instance.clone()), ("paired".into(), "0".into())]);
-    assert!(app.server.code().is_some());
+    assert_eq!(txt, vec![("key".into(), key.clone()), ("name".into(), instance.clone())], "nothing says whether it has paired");
+    assert_eq!(app.server.code(), None, "no code until the person asks for one");
     assert_eq!(App::new().server.identity().key(), key, "the same key the next time");
 }
 
 #[test]
-fn pairing_keeps_the_computer_and_says_so_in_mdns() {
+fn pairing_keeps_the_computer() {
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let app = paired_app();
     assert_eq!(app.server.code(), None);
     let saved: Value = serde_json::from_slice(&host::data_read("computers").unwrap()).unwrap();
     assert_eq!(saved[0]["name"], "Desk Mac");
-    assert_eq!(mdns().unwrap().1[2], ("paired".into(), "1".into()));
+    assert_eq!(mdns().unwrap().1.len(), 2, "mDNS stays the same");
     assert_eq!(App::new().server.computers().len(), 1, "kept for the next time");
+}
+
+#[test]
+fn a_computer_pairs_only_while_the_pairing_screen_is_up() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = fresh();
+    steps(&mut app, 60);
+    assert_eq!(Computer::pair(&mut app, 1, "123456")["reason"], "closed", "a new VibePlay on its own refuses");
+    assert_eq!(app.server.code(), None, "and makes no code for it");
+    press(&mut app, key::A);
+    let code = app.server.code().expect("A brings up the pairing screen").to_owned();
+    press(&mut app, key::B);
+    assert_eq!(app.server.code(), None, "B leaves it");
+    assert_eq!(Computer::pair(&mut app, 2, &code)["reason"], "closed", "its code went with it");
+    press(&mut app, key::A);
+    press(&mut app, key::X);
+    assert!(app.menu.is_some() && app.server.code().is_none(), "the menu over it ends it too");
+    press(&mut app, key::A);
+    let code = app.server.code().expect("PAIR in the menu brings it up").to_owned();
+    assert_eq!(Computer::pair(&mut app, 3, &code)["event"], "vibeplay.paired");
+    assert_eq!(app.server.code(), None, "then the screen goes back");
+}
+
+#[test]
+fn off_the_screen_the_pairing_screen_goes_away() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = fresh();
+    press(&mut app, key::A);
+    for _ in 0..3 {
+        steps(&mut app, 120);
+        later(2);
+        app.step(0);
+        assert!(app.server.code().is_some(), "in front, at 60 frames a second, it stays");
+    }
+    steps(&mut app, 4);
+    later(2);
+    app.step(0);
+    assert_eq!(app.server.code(), None, "behind another app QingOS runs it 2 frames a second: the code is gone");
+    press(&mut app, key::A);
+    later(3600);
+    app.step(0);
+    assert_eq!(app.server.code(), None, "the lid was shut");
+}
+
+#[test]
+fn a_paired_computer_links_with_the_pairing_screen_down_or_up() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    let mut app = paired_app();
+    assert_eq!(app.server.code(), None);
+    let mut computer = Computer::link(&mut app, 2);
+    computer.send(&mut app, 2, working());
+    assert!(app.link_alive());
+    app.conn_close(2);
+    press(&mut app, key::X);
+    press(&mut app, key::A);
+    assert!(app.server.code().is_some());
+    Computer::link(&mut app, 3);
+    assert_eq!(app.server.linked(), Some("Desk Mac"));
 }
 
 #[test]
@@ -94,8 +152,7 @@ fn the_menu_picks_the_screens_mutes_and_forgets_computers_after_asking() {
     assert!(!app.menu.unwrap().confirm);
     press(&mut app, key::A);
     press(&mut app, key::A);
-    assert!(app.server.computers().is_empty() && app.server.code().is_some() && app.menu.is_none());
-    assert_eq!(mdns().unwrap().1[2], ("paired".into(), "0".into()));
+    assert!(app.server.computers().is_empty() && app.server.code().is_none() && app.menu.is_none());
 }
 
 #[test]
@@ -160,6 +217,9 @@ fn shots() {
         set(&mut app);
         steps(&mut app, 20);
         shoot(&mut app, "01-not-paired");
+        press(&mut app, key::A);
+        steps(&mut app, 20);
+        shoot(&mut app, "01-pairing");
         let mut app = paired_app();
         set(&mut app);
         steps(&mut app, 40);

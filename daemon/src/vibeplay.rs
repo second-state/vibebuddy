@@ -898,7 +898,9 @@ pub(crate) mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap().to_string();
         let random = Box::new(|bytes: &mut [u8]| getrandom::fill(bytes).unwrap());
-        let server = Server::new(vibeplay_core::identity::Identity::from_seed([9; 32]), Vec::new(), "test", random, 0);
+        let mut server = Server::new(vibeplay_core::identity::Identity::from_seed([9; 32]), Vec::new(), "test", random);
+        // The person brought up the pairing screen: pairing is closed until then.
+        server.show_code(0);
         let key = server.identity().key();
         let server = Arc::new(Mutex::new(server));
         let writers: Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<Option<String>>>>> = Arc::default();
@@ -917,7 +919,7 @@ pub(crate) mod tests {
             };
             let carry_out = Arc::new(carry_out);
             for id in 1u64.. {
-                let Ok((stream, _)) = listener.accept().await else { return };
+                let Ok((stream, peer)) = listener.accept().await else { return };
                 let (read, mut write) = stream.into_split();
                 let (tx, mut rx) = mpsc::unbounded_channel::<Option<String>>();
                 writers.lock().unwrap().insert(id, tx);
@@ -929,7 +931,7 @@ pub(crate) mod tests {
                     }
                 });
                 let (server, writers, carry_out) = (Arc::clone(&shared), Arc::clone(&writers), Arc::clone(&carry_out));
-                let opened = server.lock().unwrap().open(id, 0);
+                let opened = server.lock().unwrap().open(id, &peer.to_string(), 0);
                 carry_out(opened, &writers);
                 tokio::spawn(async move {
                     let mut lines = BufReader::new(read).lines();
