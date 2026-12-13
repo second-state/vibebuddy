@@ -31,7 +31,7 @@ qapp::main!(|app| {
     with(|_| {});
     app.on(|event| {
         with(|r| match event {
-            Event::Conn { id, what: Conn::Open { .. } } => r.app.conn_open(id),
+            Event::Conn { id, what: Conn::Open { peer } } => r.app.conn_open(id, &peer),
             Event::Conn { id, what: Conn::Line(text) } => r.app.conn_line(id, &text),
             Event::Conn { id, what: Conn::Close } => r.app.conn_close(id),
             Event::Mute { on } => r.app.system_muted = on,

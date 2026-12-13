@@ -210,7 +210,7 @@ class VibePlay:
 def advertise(vibeplay, port):
     """Answers mDNS with the system's own tool, as QingOS will for the app."""
     instance = f"VibePlay {vibeplay.key[:8]}"
-    txt = [f"key={vibeplay.key}", f"name={vibeplay.name}", f"paired={1 if vibeplay.computers else 0}"]
+    txt = [f"key={vibeplay.key}", f"name={vibeplay.name}"]
     if shutil.which("dns-sd"):
         command = ["dns-sd", "-R", instance, "_vibebuddy-vibeplay._tcp", "local", str(port), *txt]
     elif shutil.which("avahi-publish"):

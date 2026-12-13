@@ -4,6 +4,7 @@
 #![allow(dead_code, reason = "each test binary uses some of it")]
 
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 use ed25519_dalek::SigningKey;
 use qapp::host;
@@ -17,6 +18,20 @@ use vibeplay_core::noise;
 pub static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 pub const DESK: [u8; 32] = [11; 32];
+/// Where the computer connects from.
+pub const PEER: &str = "192.168.1.20:51234";
+
+/// The tests' wall clock, in seconds: it moves only when a test moves it.
+pub static WALL: AtomicI64 = AtomicI64::new(1_000_000);
+
+pub fn wall() -> i64 {
+    WALL.load(Ordering::SeqCst)
+}
+
+/// Moves the tests' wall clock on.
+pub fn later(seconds: i64) {
+    WALL.fetch_add(seconds, Ordering::SeqCst);
+}
 
 pub fn fresh() -> App {
     for name in ["identity", "computers", "settings", "tally"] {
@@ -24,7 +39,9 @@ pub fn fresh() -> App {
     }
     conn_sent();
     conn_closed();
-    App::new()
+    let mut app = App::new();
+    app.wall = wall;
+    app
 }
 
 pub fn sent() -> Vec<String> {
@@ -57,7 +74,7 @@ impl Computer {
     }
 
     pub fn pair(app: &mut App, id: u64, code: &str) -> Value {
-        app.conn_open(id);
+        app.conn_open(id, PEER);
         assert_eq!(serde_json::from_str::<Value>(&sent()[0]).unwrap()["event"], "link.noise");
         app.conn_line(id, r#"{"version":1,"event":"vibeplay.pair_start"}"#);
         let mut handshake = snow::Builder::new("Noise_XX_25519_ChaChaPoly_SHA256".parse().unwrap())
@@ -79,7 +96,7 @@ impl Computer {
     }
 
     pub fn link(app: &mut App, id: u64) -> Computer {
-        app.conn_open(id);
+        app.conn_open(id, PEER);
         sent();
         let mut handshake = snow::Builder::new("Noise_IK_25519_ChaChaPoly_SHA256".parse().unwrap())
             .local_private_key(&Self::secret(&DESK))
@@ -122,8 +139,10 @@ pub fn press(app: &mut App, keys: u32) {
     app.step(0);
 }
 
+/// A VibePlay paired with the desk computer: A on its first screen shows the code, and the computer types it.
 pub fn paired_app() -> App {
     let mut app = fresh();
+    press(&mut app, qapp::full::key::A);
     let code = app.server.code().unwrap().to_owned();
     assert_eq!(Computer::pair(&mut app, 1, &code)["event"], "vibeplay.paired");
     app
