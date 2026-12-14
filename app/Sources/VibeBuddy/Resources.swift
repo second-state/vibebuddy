@@ -43,10 +43,8 @@ enum Resources {
         resourcesDirectory.appendingPathComponent("voices").appendingPathComponent("\(id).bin")
     }
 
-    /// The robot's face for its card.
-    static var robotFace: NSImage? {
-        NSImage(contentsOf: resourcesDirectory.appendingPathComponent("robot-face.png"))
-    }
+    /// The robot's face for its card, loaded once: the bundle can't change while the app runs.
+    static let robotFace: NSImage? = NSImage(contentsOf: resourcesDirectory.appendingPathComponent("robot-face.png"))
 
     /// The frames of a decoration's preview over a set of box screens, as the firmware draws them
     /// (decorations/<screens>-<name>.png from tools/decoration-previews.sh: 320 × 240 each, side by side); empty when
@@ -69,6 +67,18 @@ enum Resources {
         guard let data = try? Data(contentsOf: voicePackURL(id)) else { return nil }
         return VoicePack(data: data)
     }
+
+    /// The first frame of a bundled Character's look, for its card; nil when the bundle has no pack or the pack no
+    /// look. Read and decoded once per Character: a pack is about half a megabyte, and the cards render on every
+    /// status update.
+    @MainActor static func firstFrame(ofVoice id: String) -> RGBAImage? {
+        if let cached = firstFrames[id] { return cached }
+        let frame = voicePack(id)?.look.flatMap(LookBuilder.frames(of:))?.first
+        firstFrames[id] = frame
+        return frame
+    }
+
+    @MainActor private static var firstFrames: [String: RGBAImage?] = [:]
 
     /// The language the UI is actually shown in ("zh" or "en"), which follows the
     /// system's preferred languages against the lproj folders the bundle ships.

@@ -143,7 +143,7 @@ struct KorekoreCharacterPage: View {
     private func voiceCard(_ entry: VoiceCatalogEntry) -> some View {
         card(name: entry.name, summary: entry.summary, inUse: model.status?.device.voice == entry.id,
              previewID: entry.id, use: { model.writeVoice(entry.id) }) {
-            if let frame = Resources.voicePack(entry.id)?.look.flatMap(LookBuilder.frames(of:))?.first {
+            if let frame = Resources.firstFrame(ofVoice: entry.id) {
                 Image(nsImage: LookImages.figure(frame)).interpolation(.none).padding(.bottom, 2)
             }
         }
