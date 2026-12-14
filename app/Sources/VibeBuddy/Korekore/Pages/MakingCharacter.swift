@@ -192,7 +192,7 @@ struct KorekoreMakeSheet: View {
                     KHeading(String(localized: "Look"))
                     KRows {
                         HStack(alignment: .top, spacing: 14) {
-                            if let frame = (look ?? Resources.voicePack(base)?.look).flatMap(LookBuilder.frames(of:))?.first {
+                            if let frame = look.map({ LookBuilder.frames(of: $0)?.first }) ?? Resources.firstFrame(ofVoice: base) {
                                 Image(nsImage: LookImages.image(frame, scale: 1)).interpolation(.none)
                                     .padding(4)
                                     .background(Theme.Colors.boxCard, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
@@ -321,7 +321,7 @@ struct KorekoreMakeSheet: View {
                 .kButton()
                 .help(String(localized: "Forget this voice on this computer; it stays in your account"))
             }
-            if Resources.voicePack(option.previewID) != nil {
+            if FileManager.default.fileExists(atPath: Resources.voicePackURL(option.previewID).path) {
                 let playing = model.previewingVoice == option.previewID
                 Button { model.togglePreview(option.previewID) } label: {
                     Image(systemName: playing ? "stop.fill" : "play.fill").font(.system(size: 9, weight: .heavy)).frame(width: 14)

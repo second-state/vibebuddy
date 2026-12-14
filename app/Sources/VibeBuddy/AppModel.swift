@@ -107,7 +107,8 @@ final class AppModel: ObservableObject {
         if !daemonAlive || status.making?.id != self.status?.making?.id || status.making?.state != self.status?.making?.state {
             refreshMadeCharacters()
         }
-        self.status = status
+        // Only a changed status: every assignment re-renders every open page.
+        if status != self.status { self.status = status }
         daemonAlive = true
         refreshForeignFirmware()
         notifyNewFirmware(status)
@@ -343,10 +344,15 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if let sampleCustomCharacter { return sampleCustomCharacter }
         #endif
+        return customCharacter
+    }
+
+    /// The copy kept on disk, read once: the Character page asks for it several times each render.
+    private lazy var customCharacter: (look: Data, lender: String)? = {
         guard let look = try? Data(contentsOf: Self.customLookURL),
               let lender = UserDefaults.standard.string(forKey: Self.customLenderKey) else { return nil }
         return (look, lender)
-    }
+    }()
 
     /// Writes the user's own Character, with the form of address of the lender's language, and keeps
     /// it so the Character tab can show it later. False if the lender can't lend.
@@ -356,6 +362,7 @@ final class AppModel: ObservableObject {
         try? FileManager.default.createDirectory(at: Resources.applicationSupport, withIntermediateDirectories: true)
         try? look.write(to: Self.customLookURL)
         UserDefaults.standard.set(lender, forKey: Self.customLenderKey)
+        customCharacter = (look, lender)
         writePack(pack, lender: lender, address: VoiceCatalogEntry.language(ofVoice: lender).flatMap(formOfAddress))
         return true
     }
@@ -365,6 +372,7 @@ final class AppModel: ObservableObject {
         let lender = savedCustomCharacter?.lender
         try? FileManager.default.removeItem(at: Self.customLookURL)
         UserDefaults.standard.removeObject(forKey: Self.customLenderKey)
+        customCharacter = nil
         objectWillChange.send()
         if status?.device.voice == CustomCharacter.id, let lender { writeVoice(lender) }
     }

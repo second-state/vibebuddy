@@ -380,7 +380,7 @@ struct KorekoreOnboarding: View {
                     ForEach(Resources.bundledVoices) { entry in
                         pickCard(name: entry.name, blurb: entry.tag, stage: Theme.Colors.boxCard, inUse: model.status?.device.voice == entry.id,
                                  comingSoon: false, action: { writing = entry.name; model.writeVoice(entry.id) }) {
-                            if let frame = Resources.voicePack(entry.id)?.look.flatMap(LookBuilder.frames(of:))?.first {
+                            if let frame = Resources.firstFrame(ofVoice: entry.id) {
                                 Image(nsImage: LookImages.figure(frame)).interpolation(.none)
                             }
                         }
