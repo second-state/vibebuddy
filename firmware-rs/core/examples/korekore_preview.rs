@@ -154,6 +154,7 @@ fn main() {
         task(b"CI:App tests", b"vibebuddy", State::Working, 120, AgentIcon::Ci),
         task(b"OC:Refactor the menu", b"vibebuddy", State::Working, 30, AgentIcon::OpenCode),
         task(b"PI:Write the docs", b"site", State::Working, 3700, AgentIcon::Pi),
+        task(b"EX:Plan the launch", b"marketing", State::Working, 15, AgentIcon::External),
     ];
     preview.show(State::Working, &many, 7);
     preview.shot("duty-pages");

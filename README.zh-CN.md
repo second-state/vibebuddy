@@ -151,6 +151,20 @@ curl -H 'content-type: application/json' \
 
 事件列表见 [`docs/protocol.md`](docs/protocol.md)。
 
+有自己会话的工具，比如浏览器扩展，或者 VibeBuddy 还不认识的 Agent，也可以像 Agent 一样有任务卡片。它以 `external` 的身份把生命周期发到 `/v1/agent-hooks`：
+
+```bash
+curl -H 'content-type: application/json' \
+  --data '{"agent":"external","session_id":"chat-1","event":"working","title":"Plan the launch","subtitle":"Marketing"}' \
+  http://127.0.0.1:7331/v1/agent-hooks
+```
+
+- `event`：`working`、`needs_input`、`done`、`stopped`（被打断或失败）或 `session_end`。
+- `session_id`：任意文本，同一个会话保持不变。可选的 `turn_id` 用来区分会话里的各个回合。
+- `title` 和 `subtitle`：卡片的第一行和灰色那一行。在一个回合开始时发送；这个回合之后的事件可以不带，卡片会保留它们。盒子只画 ASCII 字母和数字，全部大写，标题最多 23 个字符。
+
+这些卡片共用一个图标，Agents 页也不会列出这个工具：没有 Hook 需要 VibeBuddy 连接或移除。固件里还没有这个图标的盒子，会在标题前显示 `EX:`。想让卡片说明来自哪个工具，就把名字写进 `subtitle`。
+
 ### 更新
 
 App 和盒子固件分开发布，VibeBuddy 会检查两者有没有新版本（[ADR-0010](docs/adr/0010-firmware-and-app-release-separately-behind-an-update-manifest.md)）。除了中转（见下一节），这是它唯一会联网的地方：

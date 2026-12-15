@@ -1,6 +1,7 @@
 //! The small icon a task card shows for its agent, in place of the text prefix the daemon puts in its title
 //! (#155). The agents' icons are their makers' marks reduced to 16 × 16 by `tools/make-agent-icons.py`, which
-//! names the sources; CI isn't an agent, so its icon is our own. An agent without an icon keeps its prefix.
+//! names the sources; CI isn't an agent and an external tool is whatever sends as one (#321), so their icons are
+//! our own. An agent without an icon keeps its prefix.
 
 use crate::canvas::Canvas;
 
@@ -19,6 +20,8 @@ pub enum AgentIcon {
     Antigravity,
     /// GitHub Actions runs.
     Ci,
+    /// A tool VibeBuddy doesn't know, sending cards of its own.
+    External,
 }
 
 impl AgentIcon {
@@ -32,6 +35,7 @@ impl AgentIcon {
             "pi" => Self::Pi,
             "antigravity" => Self::Antigravity,
             "github-actions" => Self::Ci,
+            "external" => Self::External,
             _ => return None,
         })
     }
@@ -46,6 +50,7 @@ impl AgentIcon {
             Self::Pi => b"PI:",
             Self::Antigravity => b"AG:",
             Self::Ci => b"CI:",
+            Self::External => b"EX:",
         }
     }
 
@@ -58,6 +63,7 @@ impl AgentIcon {
             Self::Pi => &pixels::PI,
             Self::Antigravity => &pixels::ANTIGRAVITY,
             Self::Ci => &pixels::CI,
+            Self::External => &pixels::EXTERNAL,
         }
     }
 
@@ -123,6 +129,7 @@ mod tests {
     fn agents_map_to_their_icons_and_prefixes() {
         assert_eq!(AgentIcon::for_agent("claude-code").map(AgentIcon::prefix), Some(&b"CC:"[..]));
         assert_eq!(AgentIcon::for_agent("github-actions"), Some(AgentIcon::Ci));
+        assert_eq!(AgentIcon::for_agent("external").map(AgentIcon::prefix), Some(&b"EX:"[..]));
         assert_eq!(AgentIcon::for_agent("unknown"), None);
     }
 }

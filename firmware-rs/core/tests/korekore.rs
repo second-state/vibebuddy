@@ -45,7 +45,7 @@ fn kore_is_drawn_as_designed() {
 
 #[test]
 fn tiles_have_cut_corners() {
-    let tile = &sprites::ICON_API;
+    let tile = &sprites::ICON_NAV_CHAT;
     assert_eq!((tile.width, tile.height), (12, 12));
     assert_eq!(tile.pixel(0, 0), None);
     assert_eq!(tile.pixel(1, 0), Some(theme::INK));
@@ -59,6 +59,9 @@ fn agent_icons_are_the_agents_marks() {
     assert_eq!((icon.width, icon.height), (16, 16));
     assert_eq!(icon.pixel(0, 0), None);
     assert_eq!(icon.pixel(4, 0), Some(0xDBAA));
+    // An external tool's cards show the same puzzle piece in the apps as on the box (#321).
+    assert_eq!((sprites::ICON_API.width, sprites::ICON_API.height), (16, 16));
+    assert_eq!(sprites::ICON_API.pixel(5, 1), Some(theme::AGENT_API));
 }
 
 /// A title too wide for its room is cut at a word and ends in "…"; one that fits is drawn whole.

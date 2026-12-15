@@ -151,6 +151,20 @@ curl -H 'content-type: application/json' \
 
 See [`docs/protocol.md`](docs/protocol.md) for the events.
 
+A tool with sessions of its own, such as a browser extension or an agent VibeBuddy doesn't know yet, can have task cards like an agent's. It sends its lifecycle to `/v1/agent-hooks` as `external`:
+
+```bash
+curl -H 'content-type: application/json' \
+  --data '{"agent":"external","session_id":"chat-1","event":"working","title":"Plan the launch","subtitle":"Marketing"}' \
+  http://127.0.0.1:7331/v1/agent-hooks
+```
+
+- `event`: `working`, `needs_input`, `done`, `stopped` (interrupted or failed) or `session_end`.
+- `session_id`: any text that stays the same for one session. An optional `turn_id` tells the session's turns apart.
+- `title` and `subtitle`: the card's first line and its gray line. Send them when a turn starts; the turn's later events may leave them out, and the card keeps them. The box draws ASCII letters and digits only, in capitals, and a title of up to 23 characters.
+
+These cards share one icon, and the Agents page doesn't list the tool: there is no hook for VibeBuddy to connect or remove. A box whose firmware doesn't have the icon yet shows `EX:` before the title. To say which tool a card is from, put its name in `subtitle`.
+
 ### Updates
 
 The App and the box's firmware are released separately, and VibeBuddy looks for new versions of both ([ADR-0010](docs/adr/0010-firmware-and-app-release-separately-behind-an-update-manifest.md)). Apart from the Relay (next section), this is the only time it contacts anything on the internet:
