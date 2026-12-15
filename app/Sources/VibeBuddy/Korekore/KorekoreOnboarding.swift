@@ -373,13 +373,13 @@ struct KorekoreOnboarding: View {
                 HStack(alignment: .top, spacing: 12) {
                     korePick
                     pickCard(name: "VibeBuddy", blurb: String(localized: "The original robot"), stage: Theme.Colors.boxCard,
-                             inUse: model.wearsRobot && !model.robotBorrowsVoice, comingSoon: false,
-                             action: { writing = "VibeBuddy"; model.writeRobot() }) {
+                             inUse: model.wearsRobot && !model.robotBorrowsVoice, comingSoon: false, previewID: AppModel.robotID,
+                             use: { writing = "VibeBuddy"; model.writeRobot() }) {
                         if let face = Resources.robotFace { Image(nsImage: LookImages.figure(face)).interpolation(.none) }
                     }
                     ForEach(Resources.bundledVoices) { entry in
                         pickCard(name: entry.name, blurb: entry.tag, stage: Theme.Colors.boxCard, inUse: model.status?.device.voice == entry.id,
-                                 comingSoon: false, action: { writing = entry.name; model.writeVoice(entry.id) }) {
+                                 comingSoon: false, previewID: entry.id, use: { writing = entry.name; model.writeVoice(entry.id) }) {
                             if let frame = Resources.firstFrame(ofVoice: entry.id) {
                                 Image(nsImage: LookImages.figure(frame)).interpolation(.none)
                             }
@@ -421,39 +421,45 @@ struct KorekoreOnboarding: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// A 150 px card; picking one writes it to the box.
+    /// A 200 px card, as the Character page's: ▶ plays the voice on this computer, Use writes the Character to the box.
     private var korePick: some View {
-        pickCard(name: "Kore", blurb: String(localized: "The box itself"), stage: Theme.Colors.ink, inUse: false, comingSoon: true, action: nil) {
+        pickCard(name: "Kore", blurb: String(localized: "The box itself"), stage: Theme.Colors.ink, inUse: false, comingSoon: true,
+                 previewID: nil, use: nil) {
             Sprite(name: "kore-happy", scale: 4)
         }
     }
 
     private func pickCard<Stage: View>(name: String, blurb: String, stage: Color, inUse: Bool, comingSoon: Bool,
-                                       action: (() -> Void)?, @ViewBuilder look: () -> Stage) -> some View {
-        Button { action?() } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .bottom) {
-                    stage
-                    look().padding(.bottom, 6)
-                }
-                .frame(height: 120)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
-                HStack {
-                    Text(verbatim: name).font(.rounded(15)).lineLimit(1)
-                    Spacer(minLength: 2)
-                    if inUse { KTag(String(localized: "In use"), color: Theme.Colors.korePinkText) }
-                    if comingSoon { KTag(String(localized: "Coming soon")) }
-                }
-                Text(verbatim: blurb).font(.rounded(12, weight: 400)).foregroundStyle(Theme.Colors.muted).lineLimit(1)
+                                       previewID: String?, use: (() -> Void)?, @ViewBuilder look: () -> Stage) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottom) {
+                stage
+                look().padding(.bottom, 6)
             }
-            .padding(8)
-            .frame(width: 150 - 2 * (inUse ? Theme.Stroke.bold : Theme.Stroke.base))
-            .foregroundStyle(Theme.Colors.ink)
-            .sticker(radius: Theme.Radius.md, fill: Theme.Colors.paper, stroke: inUse ? Theme.Stroke.bold : Theme.Stroke.base,
-                     outline: inUse ? Theme.Colors.korePink : Theme.Colors.ink)
+            .frame(height: 120)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
+            HStack(spacing: 5) {
+                Text(verbatim: name).font(.rounded(15)).lineLimit(1)
+                Spacer(minLength: 2)
+                if inUse {
+                    KTag(String(localized: "In use"), color: Theme.Colors.korePinkText)
+                } else if comingSoon {
+                    KTag(String(localized: "Coming soon"))
+                } else {
+                    if let previewID { KorekorePreviewButton(model: model, voice: previewID, name: name) }
+                    if let use {
+                        Button(String(localized: "Use"), action: use).kButton()
+                            .disabled(model.operationRunning || !connected)
+                    }
+                }
+            }
+            Text(verbatim: blurb).font(.rounded(12, weight: 400)).foregroundStyle(Theme.Colors.muted).lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .disabled(action == nil || inUse || model.operationRunning || !connected)
+        .padding(8)
+        .frame(width: 200 - 2 * (inUse ? Theme.Stroke.bold : Theme.Stroke.base))
+        .foregroundStyle(Theme.Colors.ink)
+        .sticker(radius: Theme.Radius.md, fill: Theme.Colors.paper, stroke: inUse ? Theme.Stroke.bold : Theme.Stroke.base,
+                 outline: inUse ? Theme.Colors.korePink : Theme.Colors.ink)
     }
 
     // MARK: Wi-Fi
