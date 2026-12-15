@@ -278,6 +278,7 @@ fn korekore(previews: &Path) -> (Vec<String>, Vec<String>) {
         task("CI:App tests", "vibebuddy", "working", 120, "github-actions"),
         task("OC:Refactor the menu", "vibebuddy", "working", 30, "opencode"),
         task("PI:Write the docs", "site", "working", 3700, "pi"),
+        task("EX:Plan the launch", "marketing", "working", 15, "external"),
     ];
     b.send(event("task.start", first(&many).as_deref(), &many, 7, stats));
     b.shoot("duty-pages");
