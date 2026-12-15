@@ -1,5 +1,6 @@
 //! Maps the agents without a session link (OpenCode, GitHub Copilot CLI, Pi, Antigravity) onto the generic activity
 //! model. Their hook already turned each agent's events into the same five, so one adapter serves them all.
+//! A tool VibeBuddy doesn't know sends the same events as `external`, with the card's two lines (#321).
 
 use serde::Deserialize;
 use vibebuddy_protocol::Event;
@@ -20,6 +21,12 @@ pub struct AgentHook {
     pub event: String,
     #[serde(default)]
     pub cwd: Option<String>,
+    /// The card's first line, from an `external` tool.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The card's gray line, from an `external` tool.
+    #[serde(default)]
+    pub subtitle: Option<String>,
     #[serde(default)]
     pub response_kind: Option<String>,
     #[serde(default)]
@@ -42,6 +49,9 @@ pub struct AgentHook {
     pub host_pids: Option<Vec<u32>>,
 }
 
+/// What a tool VibeBuddy doesn't know calls itself. Its cards show the text it sends, under one icon for all such tools.
+const EXTERNAL: &str = "external";
+
 /// The task card prefix and the title used without a working directory, per agent. Anything else is refused,
 /// so the box never shows a name a local process made up.
 fn card_names(agent: &str) -> Option<(&'static str, &'static str)> {
@@ -50,6 +60,7 @@ fn card_names(agent: &str) -> Option<(&'static str, &'static str)> {
         "copilot" => Some(("CP:", "COPILOT")),
         "pi" => Some(("PI:", "PI")),
         "antigravity" => Some(("AG:", "ANTIGRAVITY")),
+        EXTERNAL => Some(("EX:", "EXTERNAL")),
         _ => None,
     }
 }
@@ -62,8 +73,17 @@ pub fn apply(tracker: &mut ActivityTracker, titles: &mut SessionTitles, hook: Ag
     let project = project_name(cwd);
     // First line: the title the Antigravity app gave the conversation, else the branch, else the project name.
     let session_title = (hook.agent == "antigravity").then(|| titles.antigravity(&hook.session_id)).flatten();
-    let title = card_title(prefix, &[session_title, cwd.and_then(git_branch)], project.as_deref(), fallback);
-    tracker.note_project(&id, &display_title("", project.as_deref().unwrap_or(fallback), fallback));
+    // An external tool's card shows the two lines the tool sent, and keeps them through events that carry none.
+    let external = hook.agent == EXTERNAL;
+    let given = |line: &Option<String>| line.clone().filter(|_| external);
+    let kept = if external && hook.title.is_none() { tracker.title(&id) } else { None };
+    let title = kept.unwrap_or_else(|| {
+        card_title(prefix, &[given(&hook.title), session_title, cwd.and_then(git_branch)], project.as_deref(), fallback)
+    });
+    let subtitle = given(&hook.subtitle);
+    if subtitle.is_some() || !external || !tracker.has_activity(&id) {
+        tracker.note_project(&id, &display_title("", subtitle.or(project).as_deref().unwrap_or(fallback), fallback));
+    }
     let source = ActivitySource::Cli {
         agent: hook.agent.clone(),
         session_id: hook.session_id.clone(),
@@ -234,6 +254,40 @@ mod tests {
         let event = apply(&mut ActivityTracker::default(), &mut titles, hook("copilot", "working", None)).expect("event");
         assert!(event.title.as_deref().is_some_and(|title| title.contains("VIBE-BUDDY")), "{:?}", event.title);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_external_tool_card_shows_the_lines_the_tool_sent() {
+        let external = |event: &str, title: Option<&str>, subtitle: Option<&str>| -> AgentHook {
+            serde_json::from_value(serde_json::json!({
+                "agent": "external", "session_id": "chat_1", "event": event, "title": title, "subtitle": subtitle,
+            }))
+            .expect("hook")
+        };
+        let mut tracker = ActivityTracker::default();
+        let mut titles = SessionTitles::disabled();
+        let working = apply(&mut tracker, &mut titles, external("working", Some("Plan the launch"), Some("Marketing"))).expect("event");
+        assert_eq!(working.title.as_deref(), Some("EX:PLAN THE LAUNCH"));
+        assert_eq!(working.extra["tasks"][0]["agent"], "external");
+        assert_eq!(working.extra["tasks"][0]["project"], "MARKETING");
+        // An event without the lines keeps the card as it is.
+        let done = apply(&mut tracker, &mut titles, external("done", None, None)).expect("event");
+        assert_eq!(done.event, "task.done");
+        assert_eq!(done.title.as_deref(), Some("EX:PLAN THE LAUNCH"));
+        assert_eq!(done.extra["tasks"][0]["project"], "MARKETING");
+        // The lines are an external tool's to give: an agent VibeBuddy knows keeps its own.
+        let mut posing = hook("opencode", "working", None);
+        posing.title = Some("Made up".to_owned());
+        let event = apply(&mut ActivityTracker::default(), &mut titles, posing).expect("event");
+        assert!(event.title.as_deref().is_some_and(|title| title.starts_with("OC:") && !title.contains("MADE UP")), "{:?}", event.title);
+    }
+
+    #[test]
+    fn an_external_tool_card_without_lines_says_so() {
+        let bare: AgentHook =
+            serde_json::from_value(serde_json::json!({ "agent": "external", "session_id": "chat_1", "event": "working" })).expect("hook");
+        let event = apply(&mut ActivityTracker::default(), &mut SessionTitles::disabled(), bare).expect("event");
+        assert_eq!(event.title.as_deref(), Some("EX:EXTERNAL"));
     }
 
     #[test]
