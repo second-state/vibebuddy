@@ -19,6 +19,7 @@ mod making;
 mod instance;
 mod korekore;
 mod preview;
+mod redaction;
 mod status;
 #[cfg(target_os = "linux")]
 mod tray;
@@ -1675,8 +1676,17 @@ fn launch(program: &str, args: &[&std::ffi::OsStr]) -> Result<(), String> {
         .map_err(|error| format!("cannot run {program}: {error}"))
 }
 
-/// Logs, config and both sides' build IDs in one folder under Downloads, with no hook payloads; the folder opens when
-/// it's ready. The daemon's log comes from the journal, two days of it; on Windows from the file the app writes it to,
+/// Writes a log into the diagnostics folder with what is the user's own taken out.
+async fn export_log(log: Vec<u8>, target: &std::path::Path) -> std::io::Result<()> {
+    let home = std::env::home_dir().unwrap_or_default();
+    let text = tokio::task::spawn_blocking(move || redaction::redact(&String::from_utf8_lossy(&log), &home.to_string_lossy()))
+        .await
+        .map_err(std::io::Error::other)?;
+    tokio::fs::write(target, text).await
+}
+
+/// Logs, config and both sides' build IDs in one folder under Downloads, with no hook payloads and the logs redacted; the
+/// folder opens when it's ready. The daemon's log comes from the journal, two days of it; on Windows from the file the app writes it to,
 /// with the run before.
 async fn export_diagnostics(summary: String, config: Option<Config>) -> Result<String, String> {
     let seconds = SystemTime::now()
@@ -1688,23 +1698,23 @@ async fn export_diagnostics(summary: String, config: Option<Config>) -> Result<S
     tokio::fs::create_dir_all(&target).await.map_err(fail)?;
     #[cfg(windows)]
     if let Some(log) = windows::daemon_log().filter(|path| path.is_file()) {
-        tokio::fs::copy(log, target.join("vibebuddyd.log")).await.map_err(fail)?;
+        export_log(tokio::fs::read(log).await.map_err(fail)?, &target.join("vibebuddyd.log")).await.map_err(fail)?;
     }
     #[cfg(windows)]
     if let Some(log) = windows::previous_daemon_log().filter(|path| path.is_file()) {
-        tokio::fs::copy(log, target.join("vibebuddyd.previous.log")).await.map_err(fail)?;
+        export_log(tokio::fs::read(log).await.map_err(fail)?, &target.join("vibebuddyd.previous.log")).await.map_err(fail)?;
     }
     #[cfg(not(windows))]
     {
         let journal = tokio::process::Command::new("journalctl")
-            .args(["--user", "-u", "vibebuddyd", "--since", "-2d", "--no-pager", "-o", "short-iso"])
+            .args(["--user", "-u", "vibebuddyd", "--since", "-2d", "--no-pager", "--no-hostname", "-o", "short-iso"])
             .output()
             .await
             .map_err(|error| format!("cannot run journalctl: {error}"))?;
-        tokio::fs::write(target.join("vibebuddyd.log"), journal.stdout).await.map_err(fail)?;
+        export_log(journal.stdout, &target.join("vibebuddyd.log")).await.map_err(fail)?;
     }
     if let Some(hooks) = state_dir().map(|dir| dir.join("codex-hooks.log")).filter(|path| path.is_file()) {
-        tokio::fs::copy(hooks, target.join("codex-hooks.log")).await.map_err(fail)?;
+        export_log(tokio::fs::read(hooks).await.map_err(fail)?, &target.join("codex-hooks.log")).await.map_err(fail)?;
     }
     if let Some(config) = config {
         let text = serde_json::to_string_pretty(&config).map_err(|error| error.to_string())?;

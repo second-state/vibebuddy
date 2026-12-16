@@ -293,7 +293,7 @@
 "A computer pairs when it's plugged in. To forget them all, use COMPUTERS in the box's menu." = "电脑插上盒子时会自动配对。要全部忘掉，用盒子菜单里的 COMPUTERS。";
 "Couldn't join" = "没能加入";
 "If flashing can't start: hold K0 while plugging in, to enter download mode." = "如果刷写开始不了：插线时按住 K0，进入下载模式。";
-"Logs, config and both sides' build IDs in one folder, for a bug report." = "日志、配置和两边的构建号放进一个文件夹，用来报告问题。";
+"Logs, config and both sides' build IDs in one folder, for a bug report. Titles, Wi-Fi names and keys are left out." = "日志、配置和两边的构建号放进一个文件夹，用来报告问题。标题、Wi-Fi 名和密钥不会放进去。";
 "Only korekore's own entries; your other hooks stay." = "只改 korekore 自己的条目，你的其他钩子保持不变。";
 "Plug in the cable to change the box's network, update its firmware or see its paired computers." = "插上数据线才能更换盒子的网络、更新固件或查看已配对的电脑。";
 "Reach the box through the Relay when it's away from this computer" = "盒子不在这台电脑旁边时，通过 Relay 连接它";

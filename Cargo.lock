@@ -5715,6 +5715,7 @@ dependencies = [
  "iced_test",
  "image",
  "ksni",
+ "regex",
  "reqwest",
  "rfd",
  "serde",
