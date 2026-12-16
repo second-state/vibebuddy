@@ -16,7 +16,7 @@ struct KorekoreAdvancedPage: View {
                         // A menu bar app has no Dock icon, so Finder could open behind; selecting the file brings it forward.
                         NSWorkspace.shared.activateFileViewerSelecting([Resources.logsDirectory.appendingPathComponent("vibebuddyd.log")])
                     }
-                    card(String(localized: "Diagnostics"), String(localized: "Logs, config and both sides' build IDs in one folder, for a bug report."),
+                    card(String(localized: "Diagnostics"), String(localized: "Logs, config and both sides' build IDs in one folder, for a bug report. Titles, Wi-Fi names and keys are left out."),
                          button: String(localized: "Export diagnostics…"), action: exportDiagnostics)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -75,7 +75,7 @@ struct KorekoreAdvancedPage: View {
         }
     }
 
-    /// Logs, config and both sides' build IDs in one folder, with no hook payloads.
+    /// Logs, config and both sides' build IDs in one folder, with no hook payloads and the logs redacted.
     private func exportDiagnostics() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "vibe-buddy-diagnostics"
@@ -83,22 +83,26 @@ struct KorekoreAdvancedPage: View {
         if let window = NSApp.keyWindow {
             panel.beginSheetModal(for: window) { response in
                 guard response == .OK, let target = panel.url else { return }
-                writeDiagnostics(to: target)
+                Task { await writeDiagnostics(to: target) }
             }
         } else {
             NSApp.activate(ignoringOtherApps: true)
             guard panel.runModal() == .OK, let target = panel.url else { return }
-            writeDiagnostics(to: target)
+            Task { await writeDiagnostics(to: target) }
         }
     }
 
-    private func writeDiagnostics(to target: URL) {
+    @MainActor private func writeDiagnostics(to target: URL) async {
         let manager = FileManager.default
         try? manager.createDirectory(at: target, withIntermediateDirectories: true)
-        for name in ["vibebuddyd.log", "codex-hooks.log"] {
-            let source = Resources.logsDirectory.appendingPathComponent(name)
-            if manager.fileExists(atPath: source.path) { try? manager.copyItem(at: source, to: target.appendingPathComponent(name)) }
-        }
+        // Off the main thread: the logs can be tens of megabytes.
+        await Task.detached {
+            for name in ["vibebuddyd.log", "codex-hooks.log"] {
+                guard let data = try? Data(contentsOf: Resources.logsDirectory.appendingPathComponent(name)) else { continue }
+                let log = LogRedaction.redact(String(decoding: data, as: UTF8.self), home: FileManager.default.homeDirectoryForCurrentUser.path)
+                try? Data(log.utf8).write(to: target.appendingPathComponent(name))
+            }
+        }.value
         if let config = model.status?.config, let data = try? StatusCoding.encoder().encode(config) {
             try? data.write(to: target.appendingPathComponent("config.json"))
         }

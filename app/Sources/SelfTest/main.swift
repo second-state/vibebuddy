@@ -507,6 +507,49 @@ let reportBody = URLComponents(url: report, resolvingAgainstBaseURL: false)?.que
 check(report.absoluteString.hasPrefix("https://github.com/second-state/vibebuddy/issues/new?body="), "report: a new issue on GitHub")
 check(reportBody?.contains("App 0.3.5 (12)\nmacOS 15.1+beta") == true && !report.absoluteString.contains("+"), "report: the versions survive the URL")
 
+// Exported diagnostics leave out what is the user's own; the same log and result as desktop/src/redaction.rs.
+let privateLog = [
+    "INFO x: \u{1B}[3mdevice message\u{1B}[0m TITLE CC:SECRET PLAN\n",
+    "INFO x: device message BOX KEY abc123\n",
+    "INFO x: device message PAIRED abc123\n",
+    "INFO x: device message PAIR abc123 Ann's MacBook\n",
+    "INFO x: device message PAIRS 2\n",
+    "INFO x: device message WIFI NETWORKS 1\n",
+    "INFO x: device message WIFI KNOWN 12 Home 5G\n",
+    "INFO x: device message WIFI SEEN -61 1 Home 5G\n",
+    "INFO x: device message WIFI SEEN 4\n",
+    "INFO x: device message I (83) bootWIFI CONNECTING Home 5G\n",
+    "INFO x: device message WIFI FAILED Failed(Info { ssid: \"Ho\\\"me\", bssid: [1, 2], reason: Expired, rssi: -59 })\n",
+    "INFO x: elsewhere owner=Ann's MacBook reason=linked\n",
+    "INFO x: watching CI repo=ann/secret\n",
+    "WARN x: Get \"https://api.github.com/repos/ann/secret/actions\"\n",
+    "INFO x: opened link=codex://threads/01a0\n",
+    "12-16 Stop session=1 cwd=/Users/ann/My Work transcript=yes\n",
+    "INFO x: started program=/Users/ann/bin/codex\n",
+    "INFO x: device message VOLUME 65\n",
+].joined()
+let redactedLog = [
+    "INFO x: device message TITLE [removed]\n",
+    "INFO x: device message BOX KEY [removed]\n",
+    "INFO x: device message PAIRED [removed]\n",
+    "INFO x: device message PAIR [removed]\n",
+    "INFO x: device message PAIRS 2\n",
+    "INFO x: device message WIFI NETWORKS 1\n",
+    "INFO x: device message WIFI KNOWN [removed]\n",
+    "INFO x: device message WIFI SEEN -61 1 [removed]\n",
+    "INFO x: device message WIFI SEEN 4\n",
+    "INFO x: device message I (83) bootWIFI CONNECTING [removed]\n",
+    "INFO x: device message WIFI FAILED Failed(Info { ssid: [removed], bssid: [removed], reason: Expired, rssi: -59 })\n",
+    "INFO x: elsewhere owner=[removed] reason=linked\n",
+    "INFO x: watching CI repo=[removed]\n",
+    "WARN x: Get \"https://api.github.com/repos/[removed]/actions\"\n",
+    "INFO x: opened link=codex:[removed]\n",
+    "12-16 Stop session=1 cwd=[removed] transcript=yes\n",
+    "INFO x: started program=~/bin/codex\n",
+    "INFO x: device message VOLUME 65\n",
+].joined()
+check(LogRedaction.redact(privateLog, home: "/Users/ann") == redactedLog, "diagnostics: titles, names, keys and folders go, the rest stays")
+
 // The bundle's file name moved from "Vibe Buddy.app" to "VibeBuddy.app"; only installed copies follow.
 let applications = URL(fileURLWithPath: "/Applications")
 let oldBundle = applications.appendingPathComponent(BundleName.old)

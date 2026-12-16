@@ -1356,7 +1356,7 @@ impl crate::App {
                     ),
                     small_card(
                         tr("Diagnostics", &[]),
-                        tr("Logs, config and both sides' build IDs in one folder, for a bug report.", &[]),
+                        tr("Logs, config and both sides' build IDs in one folder, for a bug report. Titles, Wi-Fi names and keys are left out.", &[]),
                         pill(tr("Export diagnostics…", &[]), Fill::Paper, Some(Message::ExportDiagnostics)).into(),
                     ),
                 ]
