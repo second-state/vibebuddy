@@ -102,7 +102,7 @@ pub fn apply(tracker: &mut ActivityTracker, titles: &mut SessionTitles, hook: Ag
         "working" => {
             // A new turn replaces the previous one; repeats within the turn only keep it alive.
             if !tracker.has_activity(&id) {
-                tracker.clear_turns(&hook.session_id);
+                tracker.clear_turns(&id.session_id);
             }
             tracker.observe(&id, &title, ActivityStatus::Working)
         }
@@ -111,7 +111,7 @@ pub fn apply(tracker: &mut ActivityTracker, titles: &mut SessionTitles, hook: Ag
         "done" => tracker.finish(&id, &title),
         // Interrupted or failed: neither a success nor something to wait on.
         "stopped" => tracker.discard(&id, "STOPPED"),
-        "session_end" => tracker.discard_session(&hook.session_id, "ALL QUIET"),
+        "session_end" => tracker.discard_session(&id.session_id, "ALL QUIET"),
         _ => None,
     };
     tracker.associate_source(&id, source);
@@ -288,6 +288,18 @@ mod tests {
             serde_json::from_value(serde_json::json!({ "agent": "external", "session_id": "chat_1", "event": "working" })).expect("hook");
         let event = apply(&mut ActivityTracker::default(), &mut SessionTitles::disabled(), bare).expect("event");
         assert_eq!(event.title.as_deref(), Some("EX:EXTERNAL"));
+    }
+
+    #[test]
+    fn the_end_of_a_session_takes_its_cards_away() {
+        let mut tracker = ActivityTracker::default();
+        let mut titles = SessionTitles::disabled();
+        apply(&mut tracker, &mut titles, hook("opencode", "working", Some("msg_1")));
+        // A new turn replaces the session's previous one.
+        apply(&mut tracker, &mut titles, hook("opencode", "working", Some("msg_2")));
+        assert_eq!(tracker.report().activities.len(), 1);
+        apply(&mut tracker, &mut titles, hook("opencode", "session_end", None));
+        assert!(tracker.report().activities.is_empty());
     }
 
     #[test]
