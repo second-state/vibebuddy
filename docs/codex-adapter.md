@@ -53,7 +53,7 @@ A hook's raw JSON may contain the prompt, the transcript path, tool input and to
 - `cwd`
 - `has_transcript`: whether Codex gave the hook a transcript, `true` or `false`, never the path
 
-If and only if a `Stop` is judged by the local rule to be waiting for an answer, the script also adds the derived field `response_kind`. `last_assistant_message` itself is never sent to the daemon.
+If and only if a `Stop` is judged by the local rule to be waiting for an answer, the script also adds the derived field `response_kind`. `last_assistant_message` itself is never sent to the daemon, with one exception that is off by default: with spoken briefs on, and only when the daemon asks in its answer, the hook sends what the Agent waits for (a tool call's `description`, or the last paragraph of a reply that asks) to `/v1/briefs`. See [`briefs.md`](briefs.md).
 
 There are also two derived fields that come from the process environment and contain no user content: `surface` and `host_bundle_id` (see the previous section).
 

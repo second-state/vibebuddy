@@ -85,7 +85,9 @@ There are also three derived fields that come from the process environment and c
 
 If and only if the main session's `Stop` is judged by the local rule to be waiting for an answer, the derived field `response_kind` is added. A subagent's last paragraph is a report to its parent session, not a question to the user, so `SubagentStop` doesn't go through that check.
 
-It only requests `http://127.0.0.1:7331/v1/claude-hooks`, with a 0.5-second timeout; if the daemon isn't running or the payload is invalid, it silently exits 0.
+One exception, off by default: with spoken briefs on, and only when the daemon asks in its answer, the hook also sends what the Agent waits for (a tool call's `description`, or the last paragraph of a reply that asks) to `/v1/briefs`. See [`briefs.md`](briefs.md).
+
+It only requests `http://127.0.0.1:7331/v1/claude-hooks` (and `/v1/briefs`, as above), with a 0.5-second timeout; if the daemon isn't running or the payload is invalid, it silently exits 0.
 
 ## Installation
 

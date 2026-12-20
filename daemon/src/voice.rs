@@ -30,7 +30,7 @@ use crate::synthesis::{self, Synthesizer};
 
 pub const SAMPLE_RATE: u32 = 24_000;
 /// The most MP3 bytes one `voice.audio` carries: 768 base64 characters.
-const AUDIO_BYTES: usize = 768 / 4 * 3;
+pub(crate) const AUDIO_BYTES: usize = 768 / 4 * 3;
 /// The box stops at 30 s; a little more is kept in case its clock and ours disagree, nothing beyond.
 const MAX_SAMPLES: usize = SAMPLE_RATE as usize * 31;
 const LINE_PREFIX: &str = "VOICE ";
@@ -579,7 +579,7 @@ const AUDIO_QUEUE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Sends a piece of a reply's audio, waiting while the link's send queue is full: a reply arrives from the voice
 /// service far faster than the link drains, and a dropped piece cuts the reply short on the box. Blocking. False when
 /// it gave up (stopped, link closed, or no room for too long).
-fn send_paced(transport: &dyn Transport, event: Event, stopped: &AtomicBool) -> bool {
+pub(crate) fn send_paced(transport: &dyn Transport, event: Event, stopped: &AtomicBool) -> bool {
     let Ok(frame) = event.to_ndjson() else {
         warn!(event = %event.event, "a voice event could not be encoded");
         return false;

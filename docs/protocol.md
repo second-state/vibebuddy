@@ -289,6 +289,10 @@ The computer also sends each spoken reply's audio, synthesized in the Character'
 
 The box plays replies in order, one after another, and starts a reply as soon as it has enough frames, without waiting for its end. If synthesis fails the reply stays text only. While muted the box shows replies without playing them. The box plays audio only for the turn it recorded last (`voice.audio` carries `turn` like the other answers), and stops a turn's replies for good, ignoring the rest of its audio, when the Pomodoro chime is about to play (it wins), when it is muted, when a new K0 push-to-talk starts, or when the overlay closes. The overlay stays up past its read time while a reply is still being spoken. An Agent's news during a voice command (needs input, failed, done) doesn't close the overlay or cut a reply short: the overlay marks needs input and failed in yellow, and the worst of what came is announced once, when the overlay closes (`AUDIO HELD <occasion>` when it is held). A missing chunk is skipped (the decoder finds the next frame, so the reply only loses a moment); a chunk arriving after a later one is ignored.
 
+## Spoken briefs
+
+A box whose firmware plays briefs says `BRIEFS 1` after `DISPLAY READY BUILD`. The computer then may send `brief.audio` after a needs-input state event: what the Agent waits for, as speech. Messages and rules: [`briefs.md`](briefs.md).
+
 ## Link speed on the UART bridge
 
 Every link over the box's CH343 UART bridge starts at 115200 baud, the rate of the ROM bootloader and of firmware before this. Once the box has reported its build (`DISPLAY READY BUILD`), the daemon on the bridge asks it to move to 921600, so voice commands' audio fits (16 KB/s against 92 KB/s). Nothing else goes to the box until the rate is settled.

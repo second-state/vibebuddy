@@ -1,6 +1,7 @@
 mod account;
 mod activity;
 mod app_server;
+mod brief;
 mod ci;
 mod agent_hooks;
 mod antigravity_log;
@@ -114,6 +115,8 @@ struct AppState {
     resident: Option<Arc<resident::Resident>>,
     /// Voice commands from the box (ADR-0017): its recording, and the turn being answered.
     voice: Arc<voice::Voice>,
+    /// Says what an Agent waits for, after the line (docs/briefs.md).
+    briefs: Arc<brief::Briefs>,
     /// The box on the cable said `LINK NOISE` since its last `BOX KEY` (ADR-0015).
     noise_seen: Arc<std::sync::atomic::AtomicBool>,
     /// What the App said about the Character pack it last wrote (who lends a custom one, the form of address),
@@ -147,6 +150,7 @@ impl AppState {
         let account = Arc::new(account::Account::new(None, None, 7331));
         let voice_keys = Arc::new(voice_keys::VoiceKeys::new(None));
         let (vibeplays, _) = vibeplay::Hub::new(None, None, None, status_changed.clone());
+        let briefs = Arc::new(brief::Briefs::new(None, transport.clone()));
         Self {
             transport,
             activities: Arc::new(Mutex::new(activities)),
@@ -167,6 +171,7 @@ impl AppState {
             check_updates: Arc::new(Notify::new()),
             resident: None,
             voice: Arc::new(voice::Voice::new(None, None)),
+            briefs,
             noise_seen: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             written: Arc::default(),
             edition_card: Arc::default(),
@@ -237,6 +242,21 @@ impl AppState {
 struct ApiResponse {
     accepted: bool,
     message: String,
+}
+
+/// The answer to a Claude Code or Codex hook: `brief` asks the hook for what the Agent waits for (docs/briefs.md).
+#[derive(Serialize)]
+struct HookResponse {
+    #[serde(flatten)]
+    response: ApiResponse,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    brief: bool,
+}
+
+impl HookResponse {
+    fn plain((status, Json(response)): (StatusCode, Json<ApiResponse>)) -> (StatusCode, Json<Self>) {
+        (status, Json(Self { response, brief: false }))
+    }
 }
 
 #[tokio::main]
@@ -348,6 +368,7 @@ async fn main() {
         own_voices,
     ));
     let recognizer = speech::new(state.account.clone(), state.voice_keys.clone());
+    state.briefs = Arc::new(brief::Briefs::new(Some(synthesizer.clone()), state.transport.clone()));
     state.voice = Arc::new(voice::Voice::new(Some(recognizer), state.resident.clone()).with_synthesizer(Some(synthesizer)));
     if let Some(resident) = state.resident.clone() {
         let wearing = wearing(&state).await;
@@ -858,6 +879,7 @@ fn app(state: AppState) -> Router {
         .route("/v1/events", post(post_event))
         .route("/v1/codex-hooks", post(post_codex_hook))
         .route("/v1/claude-hooks", post(post_claude_hook))
+        .route("/v1/briefs", post(post_brief))
         .route("/v1/agent-hooks", post(post_agent_hook))
         .route("/v1/status", get(get_status))
         .route("/v1/status/stream", get(status_stream))
@@ -1910,16 +1932,16 @@ async fn saw_hook(state: &AppState, slot: fn(&mut HooksSeen) -> &mut Option<chro
 async fn post_codex_hook(
     State(state): State<AppState>,
     Json(hook): Json<CodexHook>,
-) -> (StatusCode, Json<ApiResponse>) {
+) -> (StatusCode, Json<HookResponse>) {
     // The resident session is an Agent, but never an Activity: no card, announcement or stats (ADR-0017).
     if let Some(resident) = &state.resident
         && resident.owns_hook(&hook.session_id, hook.thread_id.as_deref(), hook.cwd.as_deref())
     {
         tracing::debug!(event = %hook.hook_event_name, "ignoring a hook from the resident session");
-        return (
+        return HookResponse::plain((
             StatusCode::ACCEPTED,
             Json(ApiResponse { accepted: true, message: "resident session, ignored".to_owned() }),
-        );
+        ));
     }
     saw_hook(&state, |seen| &mut seen.codex).await;
     let event = {
@@ -1930,22 +1952,24 @@ async fn post_codex_hook(
             event
         })
     };
-    forward(state, event).await
+    let brief = alerts_for_input(&event) && briefs_on(&state).await;
+    let (status, Json(response)) = forward(state, event).await;
+    (status, Json(HookResponse { response, brief }))
 }
 
 async fn post_claude_hook(
     State(state): State<AppState>,
     Json(hook): Json<ClaudeHook>,
-) -> (StatusCode, Json<ApiResponse>) {
+) -> (StatusCode, Json<HookResponse>) {
     // The resident session on Claude Code is never an Activity either (ADR-0017).
     if let Some(resident) = &state.resident
         && resident.owns_claude_hook(&hook.session_id, hook.cwd.as_deref())
     {
         tracing::debug!(event = %hook.hook_event_name, "ignoring a Claude Code hook from the resident session");
-        return (
+        return HookResponse::plain((
             StatusCode::ACCEPTED,
             Json(ApiResponse { accepted: true, message: "resident session, ignored".to_owned() }),
-        );
+        ));
     }
     saw_hook(&state, |seen| &mut seen.claude).await;
     let event = {
@@ -1956,7 +1980,45 @@ async fn post_claude_hook(
             event
         })
     };
-    forward(state, event).await
+    let brief = alerts_for_input(&event) && briefs_on(&state).await;
+    let (status, Json(response)) = forward(state, event).await;
+    (status, Json(HookResponse { response, brief }))
+}
+
+/// The box plays the needs-input line for this event now: the moment a brief follows.
+fn alerts_for_input(event: &Option<Event>) -> bool {
+    event.as_ref().is_some_and(|event| {
+        event.event == "agent.input_required" && event.extra.get("suppress_audio").and_then(serde_json::Value::as_bool) != Some(true)
+    })
+}
+
+/// Whether a brief would be spoken now: the user turned briefs on, the linked box plays them, and there is a way to
+/// speak in the Character's voice. Only then is the hook asked for the Agent's text.
+async fn briefs_on(state: &AppState) -> bool {
+    if !state.config.lock().await.briefs {
+        return false;
+    }
+    {
+        let device = state.device.lock().await;
+        if !(device.connected && device.briefs) {
+            return false;
+        }
+    }
+    state.briefs.can_speak(wearing(state).await.character.as_deref())
+}
+
+/// What an Agent waits for, from the hook the daemon just asked. Checked again here: nothing is spoken that the
+/// user didn't turn on.
+async fn post_brief(State(state): State<AppState>, Json(request): Json<brief::Request>) -> (StatusCode, Json<ApiResponse>) {
+    let answer = |status, accepted, message: &str| (status, Json(ApiResponse { accepted, message: message.to_owned() }));
+    if !briefs_on(&state).await {
+        return answer(StatusCode::CONFLICT, false, "briefs are off");
+    }
+    let Some(sentence) = brief::sentence(&request) else {
+        return answer(StatusCode::BAD_REQUEST, false, "nothing to say");
+    };
+    state.briefs.say(sentence, wearing(&state).await.character);
+    answer(StatusCode::ACCEPTED, true, "brief queued")
 }
 
 async fn post_agent_hook(
@@ -2896,6 +2958,77 @@ mod tests {
         panic!("event {index} never showed up");
     }
 
+    /// Records what it is asked to say and answers with three bytes.
+    #[derive(Default)]
+    struct SaidAloud(Mutex<Vec<String>>);
+
+    impl synthesis::Synthesizer for SaidAloud {
+        fn synthesize(&self, text: &str, _voice: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), String> {
+            self.0.lock().unwrap().push(text.to_owned());
+            on_audio(&[1, 2, 3]);
+            Ok(())
+        }
+    }
+
+    async fn claude_hook_asks_for_a_brief(state: &AppState, session: &str, event: &str) -> bool {
+        let hook: ClaudeHook = serde_json::from_value(serde_json::json!({
+            "session_id": session, "prompt_id": "p1", "hook_event_name": event, "cwd": "/work/project",
+        }))
+        .unwrap();
+        let (_, Json(answer)) = post_claude_hook(State(state.clone()), Json(hook)).await;
+        serde_json::to_value(&answer).unwrap().get("brief") == Some(&serde_json::Value::Bool(true))
+    }
+
+    fn permission_brief() -> brief::Request {
+        serde_json::from_value(serde_json::json!({
+            "agent": "claude", "kind": "permission", "tool": "Bash", "text": "Delete the build directory",
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_brief_is_asked_for_and_spoken_only_when_on_and_the_box_plays_them() {
+        let transport = Arc::new(RecordingTransport::default());
+        let mut state = test_state(transport.clone());
+        let said = Arc::new(SaidAloud::default());
+        state.briefs = Arc::new(brief::Briefs::new(Some(said.clone()), transport.clone()));
+        let asked = |session: &'static str| {
+            let state = state.clone();
+            async move {
+                claude_hook_asks_for_a_brief(&state, session, "UserPromptSubmit").await;
+                claude_hook_asks_for_a_brief(&state, session, "PermissionRequest").await
+            }
+        };
+
+        // Off, the default: the Agent's text stays in the hook, and a brief that comes anyway is refused.
+        state.device.lock().await.connected = true;
+        state.device.lock().await.briefs = true;
+        assert!(!asked("s1").await);
+        assert_eq!(post_brief(State(state.clone()), Json(permission_brief())).await.0, StatusCode::CONFLICT);
+
+        // On, but the box's firmware is from before briefs.
+        state.config.lock().await.briefs = true;
+        state.device.lock().await.briefs = false;
+        assert!(!asked("s2").await);
+        assert_eq!(post_brief(State(state.clone()), Json(permission_brief())).await.0, StatusCode::CONFLICT);
+
+        // On, and the box plays them: asked for at the wait, not for work.
+        state.device.lock().await.briefs = true;
+        assert!(!claude_hook_asks_for_a_brief(&state, "s3", "UserPromptSubmit").await);
+        assert!(claude_hook_asks_for_a_brief(&state, "s3", "PermissionRequest").await);
+        assert_eq!(post_brief(State(state.clone()), Json(permission_brief())).await.0, StatusCode::ACCEPTED);
+        for _ in 0..200 {
+            if transport.events().iter().any(|event| event.event == "brief.audio" && event.extra.contains_key("end")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(said.0.lock().unwrap().as_slice(), ["Claude Code asks for approval: Delete the build directory"]);
+        let audio: Vec<Event> = transport.events().into_iter().filter(|event| event.event == "brief.audio").collect();
+        assert_eq!(audio.len(), 2);
+        assert_eq!(audio[1].extra["end"], true);
+    }
+
     #[tokio::test]
     async fn the_last_hook_time_outlives_a_restart() {
         let dir = std::env::temp_dir().join(format!("vibebuddy-hooks-seen-{}", std::process::id()));
@@ -3392,7 +3525,7 @@ mod tests {
             SessionTitles::disabled(),
             Some(path.clone()),
         );
-        let wanted = Config { voice: Some("hsiaochen".to_owned()), notify_link: false, check_updates: Some(true), relay: false };
+        let wanted = Config { voice: Some("hsiaochen".to_owned()), notify_link: false, check_updates: Some(true), relay: false, briefs: true };
         let Json(returned) = put_config(State(state.clone()), Json(wanted.clone())).await;
         assert_eq!(returned, wanted);
         assert_eq!(Config::load(&path), wanted);

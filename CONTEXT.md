@@ -158,6 +158,10 @@ _Avoid_: model (that is what the brain runs on), backend, engine, provider
 The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
 _Avoid_: line (lines are written in advance), announcement, TTS, response
 
+**Brief (概要)**:
+One sentence the box says after the needs-input line, telling what the Agent waits for: the tool call it wants approved, or the question it asked. The words are the Agent's own, put in a fixed sentence; no model writes it. Like a spoken reply it is synthesized when it is spoken, in the announcement voice. Off until the user turns it on, because the Agent's text then goes to the speech provider. See `docs/briefs.md`.
+_Avoid_: summary (nothing is summarized), spoken reply (that answers a voice command), line (lines are written in advance)
+
 **Chat (聊天)**:
 The user talking to the buddy itself, at any time no Agent is waiting for the user (the amber state), whether or not a computer is linked: the buddy answers in its Character's persona, through a speech-to-speech model our voice service runs, with no Agent and no resident session involved. It can't see or reach the Agents. An account turns it on for one box from a computer, and pays for it with voice credit. Proposed in ADR-0027.
 _Avoid_: voice command (that goes to an Agent), brain (a brain is an Agent), assistant, Grok mode (the model may change)

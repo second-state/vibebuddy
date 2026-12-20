@@ -16,6 +16,9 @@ pub struct Config {
     pub check_updates: Option<bool>,
     /// Whether to reach the box through the Relay when neither the cable nor the local network does (ADR-0012).
     pub relay: bool,
+    /// Whether the box says what an Agent waits for, after the line (docs/briefs.md). Off until the user asks: the
+    /// Agent's text then goes to the speech provider.
+    pub briefs: bool,
 }
 
 impl Default for Config {
@@ -25,6 +28,7 @@ impl Default for Config {
             notify_link: true,
             check_updates: None,
             relay: true,
+            briefs: false,
         }
     }
 }
@@ -125,6 +129,7 @@ mod tests {
             notify_link: false,
             check_updates: Some(false),
             relay: false,
+            briefs: true,
         };
         config.save(&path).expect("save config");
         assert_eq!(Config::load(&path), config);

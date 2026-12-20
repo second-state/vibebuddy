@@ -87,6 +87,11 @@ pub fn requires_user_input(message: Option<&str>) -> bool {
     false
 }
 
+/// The last paragraph of a message: the part that asks, when [`requires_user_input`] says the message does.
+pub fn final_paragraph(message: &str) -> Option<&str> {
+    rules().paragraph_break.split(message).map(str::trim).filter(|paragraph| !paragraph.is_empty()).last()
+}
+
 /// A "let me know" / "tell me" that names what it needs, as opposed to a sign-off.
 fn asks_in_english(rules: &Rules, paragraph: &str) -> bool {
     rules

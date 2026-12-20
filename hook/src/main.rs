@@ -4,6 +4,7 @@
 //! there (ADR-0005), so it doesn't depend on python3 and survives the app being moved. Where there is no app (Linux),
 //! `vibebuddy-hook install` writes the hook config itself.
 
+mod brief;
 mod claude;
 mod cli_agents;
 mod codex;
@@ -20,8 +21,8 @@ use serde_json::{Map, Value};
 
 const TIMEOUT: Duration = Duration::from_millis(500);
 
-fn post_json(endpoint: &str, payload: &Map<String, Value>) -> std::io::Result<()> {
-    // The endpoint looks like http://127.0.0.1:7331/path; only that form is accepted, no full URL parsing.
+/// Posts `payload` and returns the daemon's answer, when it gave one that is JSON.
+fn post_json(endpoint: &str, payload: &Map<String, Value>) -> std::io::Result<Option<Value>> {
     let rest = endpoint.strip_prefix("http://").unwrap_or(endpoint);
     let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
     let address: SocketAddr = host.parse().map_err(std::io::Error::other)?;
@@ -35,13 +36,18 @@ fn post_json(endpoint: &str, payload: &Map<String, Value>) -> std::io::Result<()
     );
     stream.write_all(request.as_bytes())?;
     stream.write_all(&body)?;
-    let mut sink = [0_u8; 256];
-    let _ = stream.read(&mut sink);
-    Ok(())
+    let mut answer = Vec::new();
+    let _ = stream.take(4096).read_to_end(&mut answer);
+    Ok(answer_body(&answer))
 }
 
-/// `~/Library/Logs/VibeBuddy` on macOS; elsewhere the daemon's state directory (`%LOCALAPPDATA%\VibeBuddy` on
-/// Windows, XDG elsewhere).
+/// The JSON body of an HTTP answer; None when there is none or it isn't JSON.
+fn answer_body(answer: &[u8]) -> Option<Value> {
+    let text = std::str::from_utf8(answer).ok()?;
+    let (_, body) = text.split_once("\r\n\r\n")?;
+    serde_json::from_str(body.trim()).ok()
+}
+
 fn log_dir() -> Option<PathBuf> {
     if cfg!(windows) {
         return std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|dir| dir.is_absolute()).map(|dir| dir.join("VibeBuddy"));
@@ -140,5 +146,24 @@ fn main() {
             return;
         }
     };
-    let _ = post_json(endpoint, &payload);
+    let answer = post_json(endpoint, &payload).ok().flatten();
+    // Only when the daemon asks: the user turned spoken briefs on and the box can play them (docs/briefs.md).
+    if answer.as_ref().and_then(|answer| answer.get("brief")).and_then(Value::as_bool) == Some(true)
+        && let Some(brief) = brief::payload(&agent, &source)
+    {
+        let _ = post_json(brief::ENDPOINT, &brief);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_daemons_answer_is_read_from_the_http_response() {
+        let answer = b"HTTP/1.1 202 Accepted\r\ncontent-type: application/json\r\ncontent-length: 43\r\n\r\n{\"accepted\":true,\"message\":\"\",\"brief\":true}";
+        assert_eq!(answer_body(answer).unwrap()["brief"], true);
+        assert!(answer_body(b"HTTP/1.1 202 Accepted\r\n\r\n").is_none());
+        assert!(answer_body(b"").is_none());
+    }
 }

@@ -45,6 +45,8 @@ pub struct DeviceState {
     pub firmware_version: Option<String>,
     /// The firmware takes firmware images over any link (`TRANSFER 1`, ADR-0016), so updating needs no cable.
     pub transfer: bool,
+    /// The firmware plays spoken briefs (`BRIEFS 1`, docs/briefs.md); false for firmware before them.
+    pub briefs: bool,
     /// The last image sent over the link didn't confirm itself, and the box went back (`FIRMWARE ROLLED BACK`).
     pub rolled_back: bool,
     /// Id of the announcement voice the device is using; `builtin` means the built-in voice.
@@ -165,6 +167,7 @@ impl DeviceState {
                 self.firmware_build = None;
                 self.firmware_version = None;
                 self.transfer = false;
+                self.briefs = false;
                 self.rolled_back = false;
                 self.mode = None;
                 self.voice = None;
@@ -212,6 +215,7 @@ impl DeviceState {
                 self.firmware_build = None;
                 self.firmware_version = None;
                 self.transfer = false;
+                self.briefs = false;
                 self.rolled_back = false;
                 self.mode = None;
                 self.voice = None;
@@ -253,10 +257,13 @@ impl DeviceState {
                     self.firmware_build = Some(build.trim().to_owned());
                     // The box reports these after the build, each time it reports its state.
                     self.transfer = false;
+                    self.briefs = false;
                     self.rolled_back = false;
                     self.edition = None;
                 } else if line.trim() == "TRANSFER 1" {
                     self.transfer = true;
+                } else if line.trim() == "BRIEFS 1" {
+                    self.briefs = true;
                 } else if line.trim() == "FIRMWARE ROLLED BACK" {
                     self.rolled_back = true;
                 } else if let Some(key) = line.strip_prefix(BOX_KEY_PREFIX) {
@@ -575,6 +582,7 @@ mod tests {
                 mode: Some("pomodoro".to_owned()),
                 firmware_build: Some("21a8360-dirty 2026-09-16 10:23".to_owned()),
                 transfer: false,
+                briefs: false,
                 rolled_back: false,
                 firmware_version: Some("0.2.2".to_owned()),
                 voice: Some("builtin".to_owned()),
@@ -841,6 +849,19 @@ mod tests {
         assert_eq!(state.port, None);
         assert_eq!(state.firmware_build.as_deref(), Some("abc 2026-09-16 10:23"));
         assert_eq!(state.voice.as_deref(), Some("wanwanxiaohe"));
+    }
+
+    #[test]
+    fn a_box_says_it_plays_briefs_after_each_build_report() {
+        let mut state = DeviceState::default();
+        state.apply(&DeviceMessage::Connected { port: "/dev/cu.x".to_owned(), bridge: false, usb_serial: None });
+        state.apply(&line("DISPLAY READY BUILD abc 2026-09-16 10:23"));
+        assert!(!state.briefs, "firmware from before briefs says nothing");
+        state.apply(&line("BRIEFS 1"));
+        assert!(state.briefs);
+        // The same link, other firmware (an update, or a rollback): it says so again or it doesn't play them.
+        state.apply(&line("DISPLAY READY BUILD def 2026-09-17 10:23"));
+        assert!(!state.briefs);
     }
 
     #[test]
