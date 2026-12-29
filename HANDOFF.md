@@ -1,6 +1,6 @@
 # Handoff: spoken briefs (delete this file before the PR merges)
 
-Written 2026-12-20 on the Mac Studio. The work goes on from a MacBook Pro with the box plugged in. Talk to dragon in Chinese; code, comments, commits and docs are in English.
+Written 2026-12-20, updated 2026-12-29 on the Mac Studio. What is left is the test on the box, which can only be plugged into the MacBook Pro. The branch is `claude/project-thread-6jp47f`; `feat/spoken-briefs` is its older half. Talk to dragon in Chinese; code, comments, commits and docs are in English.
 
 ## Goal
 
@@ -16,15 +16,66 @@ Better voice on VibeBuddy, in two parts dragon agreed to build together:
 - Docs: `docs/briefs.md`, the Brief term in `CONTEXT.md`, the privacy sections of both adapter docs, a section in `docs/protocol.md`.
 - Tests: `cargo test` in `hook/` (77 pass) and in `daemon/` (468 pass, 3 ignored). No new clippy warnings.
 
-Not checked: the hook against a running daemon, and anything on a box. The hook's port is fixed at 7331, which the installed App's daemon holds.
+- Firmware: reports `BRIEFS 1`, plays `brief.audio`, and follows the rules in `docs/briefs.md`, "On the box".
+- Both Apps: the switch "Say what an Agent is waiting for" (General), zh-Hans, and the firmware hint.
+- ADR-0028.
+- On the Mac Studio, 2026-12-28: all workspace tests, the Mac App's build and SelfTest, and the localization check pass; the device firmware builds.
+
+Not checked: the hook against a running daemon, anything on a box, and the `vibeplay-app` tests.
 
 ## Left to do, in order
 
-1. **Firmware** (`firmware-rs/`): say `BRIEFS 1` after `DISPLAY READY BUILD`; play `brief.audio` after the line that is playing. Decide and write down what happens when the box is muted, in a voice command, in Pomodoro or Leisure, and when a second brief comes while one plays. The MP3 path of `voice.audio` is the model; today the box plays that audio only for the voice turn it recorded last (`firmware-rs/core/src/voice_command.rs`). Then finish the last paragraph of `docs/briefs.md`.
-2. **Both Apps** (`app/` and `desktop/`): a switch for `briefs`, off by default, with text that says the Agent's words go to the speech provider, plus zh-Hans. Each App keeps its own copy of the config and writes the whole of it back, so until it knows `briefs`, any setting changed in the App turns briefs off. A box without `BRIEFS 1` needs a "update the firmware" hint (`device.briefs` in the status).
-3. **ADR-0007**: lines are written in advance; a brief is not. Amend it, or add an ADR.
-4. **End to end on the box**: turn `briefs` on (`PUT /v1/config`), set an ElevenLabs key, make Claude Code and Codex ask for approval and ask a question.
-5. Open the PR. It needs a firmware release, and the App must tell old firmware apart (done through `BRIEFS 1`).
+1. Test on the box, below.
+2. Fix what it finds, then run `cargo test --workspace` and the `vibeplay-app` tests.
+3. Delete this file and open the PR when dragon asks. It needs a firmware release.
+
+## Test on the box (MacBook Pro)
+
+### Set up
+
+The box and the App in `/Applications` are shared: look at the running sessions and ask dragon before steps 3 and 4.
+
+1. Check out `claude/project-thread-6jp47f`.
+2. Install the tools the README names under "Firmware" and "The app": the Xtensa toolchain, espflash, esptool and cargo-about.
+3. Quit the VibeBuddy App, so its daemon frees the port. Plug in the box's `USB-SLAVE` port and find it with `ls /dev/cu.usbmodem*`. Run `just flash <port>`.
+4. Run `just install`. It replaces the App in `/Applications` with this branch's App and daemon, and opens it. Note the version it replaces, to put it back later.
+5. Check that Claude Code and Codex are set up on the Agents page. The App copies its own hook into place at each launch. If Codex asks to review its hooks, accept there.
+6. Set an ElevenLabs key under Your own keys (General). Wear a Character with an ElevenLabs voice, or the robot.
+7. Turn on "Say what an Agent is waiting for". Don't use `PUT /v1/config` with only `briefs`: it replaces the whole config.
+
+Watch the log during the test:
+
+```bash
+tail -f ~/Library/Logs/VibeBuddy/vibebuddyd.log | grep -i brief
+```
+
+A good brief gives `BRIEF PLAYS <n>` from the box and `brief spoken` from the daemon.
+
+### Check
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | `curl -s 127.0.0.1:7331/v1/status` | `device.briefs` is `true`; the General page shows no firmware hint |
+| 2 | Claude Code: have it run a shell command that needs approval | The line, then "Claude Code asks for approval: …" with the description, never the command |
+| 3 | Claude Code: have it end its reply with a question | The line, then "Claude Code asks: …" |
+| 4 | Codex: the same two | The same, with "Codex" |
+| 5 | Repeat 3 in Chinese | "Claude Code 问：…" |
+| 6 | Mute (K2 long) while a brief is spoken, then unmute | It stops and doesn't come back |
+| 7 | Cause a wait while muted | `BRIEF DROPPED`, silence |
+| 8 | K2 short while a brief is spoken; again with a tap on the task card | It stops, and the session opens |
+| 9 | Hold K0 for a voice command while a brief is spoken (voice commands on) | It stops; the recording doesn't have it |
+| 10 | Two sessions wait within a second or two | Both briefs are heard whole or cut by a line, never mixed |
+| 11 | Pomodoro and Leisure: cause a wait in each | The line and the brief play |
+| 12 | Restart the daemon (Advanced), then cause a wait | The brief plays: the count starts at 1 again |
+| 13 | Change another setting in the App, then look at the switch | Still on |
+| 14 | Turn the switch off, cause a wait | The line only, no `BRIEF` in the log |
+| 15 | Listen on the cable, then on Wi-Fi | No gaps or noise. Note how long after the line the brief starts |
+
+For each failure, write down the row, the time, and the log lines around it. The log has no brief text by design.
+
+### Afterwards
+
+The box stays on the development firmware (dragon agreed). Put the release App back if dragon wants it.
 
 ## Decisions dragon made
 
