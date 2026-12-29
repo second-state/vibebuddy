@@ -34,6 +34,11 @@ do {
     check(status.hooks.opencode == nil && status.hooks.lastEvent(.codex) == status.hooks.codex, "a daemon without OpenCode and Copilot still decodes")
     check(status.operation?.kind == .voicePack && status.operation?.progress == 0.42, "operation decodes")
     check(status.config.checkUpdates == nil, "check_updates null follows the build")
+    check(status.config.briefs == nil && status.device.briefs == nil, "an older daemon says nothing about briefs")
+    var withBriefs = try StatusCoding.decoder().decode(DaemonConfig.self, from: Data(#"{"notify_link":true,"briefs":true}"#.utf8))
+    withBriefs.notifyLink = false
+    let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(withBriefs)) as? [String: Any]
+    check(written?["briefs"] as? Bool == true, "changing another setting keeps briefs on")
     check(status.updates?.app?.version == "0.4.0" && status.updates?.lastCheck != nil, "updates decode")
     check(Firmware.updateAvailable(status.updates), "a downloaded firmware newer than the box is offered")
     check(Firmware.files(of: status.updates?.firmware)?.app.path == "/tmp/fw/0.4.0/vibebuddy-fw.bin", "flashing uses the downloaded images")

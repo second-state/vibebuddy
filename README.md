@@ -133,7 +133,7 @@ The hook is a Rust binary in [`hook/`](hook/) (`vibebuddy-hook codex` / `vibebud
 
 OpenCode's, Copilot's and Pi's files belong to VibeBuddy alone: connecting writes the whole file and removing deletes it, without touching your own config.
 
-**Privacy:** the hook only forwards session and turn IDs, event names and the working directory. It never forwards prompts, assistant replies, transcripts or tool results. Both agents share the same rule for deciding whether the assistant is waiting for your answer.
+**Privacy:** the hook only forwards session and turn IDs, event names and the working directory. It never forwards prompts, assistant replies, transcripts or tool results. One exception, off by default: with "Say what an Agent is waiting for" on (Settings → General), Claude Code's and Codex's hooks also hand over a tool call's description, or the last paragraph of a reply that asks you something, and VibeBuddy sends it to the speech provider so the box can say it ([`docs/briefs.md`](docs/briefs.md)). Both agents share the same rule for deciding whether the assistant is waiting for your answer.
 
 ### GitHub Actions
 

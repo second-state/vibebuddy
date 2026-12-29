@@ -4,7 +4,7 @@ When an Agent starts to wait for the user, the box plays the Character's needs-i
 
 Briefs are off by default. They work for Claude Code and Codex.
 
-Status: the hook and the daemon are done. The firmware, the switch in both Apps and the change to ADR-0007 are not. Until a box reports `BRIEFS 1`, nothing here changes what the hook sends or what the box plays.
+Until a box reports `BRIEFS 1`, nothing here changes what the hook sends or what the box plays. Why a brief is spoken live, when lines are written in advance: [ADR-0028](adr/0028-a-brief-says-the-agents-own-words-after-the-line.md).
 
 ## What is said
 
@@ -39,7 +39,7 @@ With briefs on, the hook sends the daemon the text in the table, and the daemon 
 3. The hook then posts `{"agent","kind","tool"?,"text"?}` to `POST /v1/briefs`. `agent` is `claude` or `codex`; `kind` is `permission` or `question`.
 4. The daemon answers 202 and speaks the brief, 409 when briefs are off, or 400 when there is nothing to say.
 
-The setting is `briefs` in `GET`/`PUT /v1/config`, `false` by default. `GET /v1/status` has `device.briefs`: whether the linked box plays them.
+The setting is `briefs` in `GET`/`PUT /v1/config`, `false` by default. Both Apps have its switch, "Say what an Agent is waiting for", on the General page. With a box whose firmware doesn't play briefs, the text under the switch also says to update the firmware. `GET /v1/status` has `device.briefs`: whether the linked box plays them.
 
 ## Between the daemon and the box
 
@@ -49,4 +49,19 @@ The setting is `briefs` in `GET`/`PUT /v1/config`, `false` by default. `GET /v1/
   - `{"version":1,"event":"brief.audio","brief":<n>,"seq":<n>,"end":true}`: that brief's audio is over. With `"error":"synthesis"`, it was cut short.
 - Briefs are sent one after another, in the order the waits came.
 
-The box plays a brief after the line that is playing. What it does when muted, in a voice command, or in another mode is the firmware's to decide and is not written yet.
+## On the box
+
+The box plays a brief through the player of spoken replies, once no line is queued or playing. It does so in every mode, as it does the line. It decides at a brief's first piece whether to play it, and says `BRIEF PLAYS <n>` or `BRIEF DROPPED <n>`; a brief dropped or stopped stays silent to its end.
+
+| When | What happens |
+| --- | --- |
+| The box is muted | The brief is dropped. Muting stops the brief being spoken; unmuting doesn't bring it back. |
+| A voice command's overlay is up | The brief is dropped. The line is held back until the overlay closes, and is then said without the brief. |
+| A voice command starts | The brief stops, so the box doesn't hear itself. |
+| Another line plays while a brief is spoken | The line cuts the brief off. A brief that hasn't begun waits and plays after the line. |
+| A second brief comes while one is spoken | It plays after the first. |
+| K2 short, or a tap on a task card | Every brief the box has stops: the user is on the way to the session. |
+| A firmware or Character transfer is coming in | The brief is dropped. |
+| `device.hello` | Every brief stops and is forgotten: a daemon that restarted counts from 1 again. |
+
+Limit: a brief isn't withdrawn when the user answers the Agent at the computer; press K2 to stop it.

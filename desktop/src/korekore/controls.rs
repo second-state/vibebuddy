@@ -84,6 +84,15 @@ pub fn setting<'a, M: 'a>(label: String, control: impl Into<Element<'a, M>>) -> 
         .into()
 }
 
+/// A setting with a line or two under its label.
+pub fn setting_with_detail<'a, M: 'a>(label: String, detail: String, control: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    row![column![text(label).font(semibold()).size(14).color(theme::INK), small(detail)].spacing(2).width(Length::Fill), control.into()]
+        .spacing(12)
+        .align_y(Alignment::Center)
+        .padding(Padding::from([12, 16]))
+        .into()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fill {
     Paper,

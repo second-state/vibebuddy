@@ -367,6 +367,7 @@ fn boot_reports_like_the_c_firmware() {
             "DISPLAY READY BUILD abc1234 2026-09-26 10:00",
             "FIRMWARE VERSION 1.2.3",
             "TRANSFER 1",
+            "BRIEFS 1",
             "LINK NOISE",
             BOX_KEY,
             RELAY_URL,
@@ -695,7 +696,7 @@ fn echo_reports_length_and_crc() {
 fn hello_repeats_the_static_state() {
     let (mut firmware, mut board, _) = booted(blank_flash());
     let lines = send(&mut firmware, &mut board, r#"{"version":1,"event":"device.hello"}"#);
-    assert_eq!(lines, ["DISPLAY READY BUILD abc1234 2026-09-26 10:00", "FIRMWARE VERSION 1.2.3", "TRANSFER 1", "LINK NOISE", BOX_KEY, RELAY_URL, "MODE DUTY", "VOICES builtin", "VOLUME 65", "SCREENS ROBOT", "DECORATION OFF", "TOUCH NONE"]);
+    assert_eq!(lines, ["DISPLAY READY BUILD abc1234 2026-09-26 10:00", "FIRMWARE VERSION 1.2.3", "TRANSFER 1", "BRIEFS 1", "LINK NOISE", BOX_KEY, RELAY_URL, "MODE DUTY", "VOICES builtin", "VOLUME 65", "SCREENS ROBOT", "DECORATION OFF", "TOUCH NONE"]);
 }
 
 #[test]
@@ -1059,7 +1060,7 @@ fn a_company_edition_box_says_its_edition_after_its_voice() {
     let voices = lines.iter().position(|line| line == "VOICES sample").expect("wears the company Character");
     assert_eq!(lines[voices + 1], "EDITION sample", "{lines:?}");
     let lines = send(&mut firmware, &mut board, r#"{"version":1,"event":"device.hello"}"#);
-    assert_eq!(lines, ["DISPLAY READY BUILD abc1234 2026-09-26 10:00", "FIRMWARE VERSION 1.2.3", "TRANSFER 1", "LINK NOISE", BOX_KEY, RELAY_URL, "MODE DUTY", "VOICES sample", "EDITION sample", "VOLUME 65", "SCREENS ROBOT", "DECORATION OFF", "TOUCH NONE"]);
+    assert_eq!(lines, ["DISPLAY READY BUILD abc1234 2026-09-26 10:00", "FIRMWARE VERSION 1.2.3", "TRANSFER 1", "BRIEFS 1", "LINK NOISE", BOX_KEY, RELAY_URL, "MODE DUTY", "VOICES sample", "EDITION sample", "VOLUME 65", "SCREENS ROBOT", "DECORATION OFF", "TOUCH NONE"]);
 }
 
 /// A 320 × 240 boot logo, run-length encoded as tools/make_edition.py writes it: red on the top half, blue below.
@@ -2700,6 +2701,99 @@ fn the_text_stays_up_while_a_reply_is_spoken_and_k2_stops_it() {
     board.reply_audio.clear();
     assert!(press(&mut firmware, &mut board, Key::K2, 50).is_empty());
     assert_eq!(board.reply_audio, [ReplyAudio::Stop]);
+}
+
+/// A brief's MP3 as the computer sends it.
+fn brief_lines(brief: u32, mp3: &[u8]) -> Vec<String> {
+    let mut lines: Vec<String> = mp3
+        .chunks(576)
+        .enumerate()
+        .map(|(seq, piece)| format!(r#"{{"version":1,"event":"brief.audio","brief":{brief},"seq":{seq},"data":"{}"}}"#, encode_base64(piece)))
+        .collect();
+    lines.push(format!(r#"{{"version":1,"event":"brief.audio","brief":{brief},"seq":{},"end":true}}"#, mp3.len().div_ceil(576)));
+    lines
+}
+
+fn send_all(firmware: &mut Firmware, board: &mut FakeBoard, lines: &[String]) -> Vec<String> {
+    lines.iter().flat_map(|line| send(firmware, board, line)).collect()
+}
+
+#[test]
+fn a_brief_follows_the_needs_input_line_in_every_mode() {
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    for (brief, mode) in [(1, "DUTY"), (2, "POMODORO")] {
+        if brief == 2 {
+            assert_eq!(press(&mut firmware, &mut board, Key::K1, 50), ["MODE POMODORO"]);
+        }
+        board.reply_audio.clear();
+        assert_eq!(last_audio(&mut firmware, &mut board, INPUT), "AUDIO QUEUED INPUT_REQUIRED", "{mode}");
+        board.reply_audio.clear();
+        assert_eq!(send_all(&mut firmware, &mut board, &brief_lines(brief, REPLY_MP3)), [format!("BRIEF PLAYS {brief}")], "{mode}");
+        assert!(pcm_of(&board.reply_audio).len() > 24_000 * 4 * 3, "seconds of speech");
+    }
+}
+
+#[test]
+fn a_brief_stopped_or_dropped_stays_silent_to_its_end() {
+    let lines = brief_lines(1, &REPLY_MP3[..576 * 4]);
+    // Mute (K2 long), and K2 on the way to the session, which still does its own job.
+    for (held, printed) in [(1100, "MUTE ON"), (50, K2_PRESS)] {
+        let (mut firmware, mut board, _) = booted(blank_flash());
+        send(&mut firmware, &mut board, &lines[0]);
+        board.reply_audio.clear();
+        assert_eq!(press(&mut firmware, &mut board, Key::K2, held), [printed]);
+        send_all(&mut firmware, &mut board, &lines[1..]);
+        assert_eq!(board.reply_audio, [ReplyAudio::Stop]);
+    }
+    // Dropped while muted: unmuting partway doesn't start it in the middle; the next one plays.
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    press(&mut firmware, &mut board, Key::K2, 1100);
+    assert_eq!(send(&mut firmware, &mut board, &lines[0]), ["BRIEF DROPPED 1"]);
+    assert_eq!(press(&mut firmware, &mut board, Key::K2, 1100), ["MUTE OFF"]);
+    assert!(send_all(&mut firmware, &mut board, &lines[1..]).is_empty());
+    assert!(board.reply_audio.is_empty());
+    assert_eq!(send(&mut firmware, &mut board, &brief_lines(2, REPLY_MP3)[0]), ["BRIEF PLAYS 2"]);
+}
+
+#[test]
+fn a_voice_command_stops_a_brief_and_one_that_comes_during_it_is_dropped() {
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    send(&mut firmware, &mut board, VOICE_ON);
+    send(&mut firmware, &mut board, &brief_lines(1, REPLY_MP3)[0]);
+    board.reply_audio.clear();
+    hold_k0_talking(&mut firmware, &mut board, 1800);
+    assert_eq!(board.reply_audio, [ReplyAudio::Stop]);
+    board.reply_audio.clear();
+    assert_eq!(last_audio(&mut firmware, &mut board, INPUT), "AUDIO HELD INPUT_REQUIRED");
+    assert_eq!(send_all(&mut firmware, &mut board, &brief_lines(2, REPLY_MP3)), ["BRIEF DROPPED 2"]);
+    assert!(board.reply_audio.is_empty());
+    // The turn's own reply is untouched.
+    send(&mut firmware, &mut board, &audio_lines(1, 0, &REPLY_MP3[..576], "")[0]);
+    assert_eq!(board.reply_audio.len(), 1);
+}
+
+#[test]
+fn a_line_cuts_off_the_brief_that_has_begun_and_not_the_one_waiting() {
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    send_all(&mut firmware, &mut board, &brief_lines(1, REPLY_MP3));
+    board.reply_audio.clear();
+    send(&mut firmware, &mut board, DONE);
+    assert_eq!(board.reply_audio, [ReplyAudio::Skip]);
+    // A voice command's reply is stopped whole instead, as before.
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    send(&mut firmware, &mut board, DONE);
+    assert!(board.reply_audio.is_empty(), "nothing to cut off");
+}
+
+#[test]
+fn after_a_new_hello_briefs_count_from_1_again() {
+    let (mut firmware, mut board, _) = booted(blank_flash());
+    send_all(&mut firmware, &mut board, &brief_lines(1, REPLY_MP3));
+    send(&mut firmware, &mut board, r#"{"version":1,"event":"device.hello"}"#);
+    assert_eq!(board.reply_audio.last(), Some(&ReplyAudio::Stop));
+    board.reply_audio.clear();
+    assert_eq!(send_all(&mut firmware, &mut board, &brief_lines(1, REPLY_MP3)), ["BRIEF PLAYS 1"]);
+    assert!(!pcm_of(&board.reply_audio).is_empty());
 }
 
 mod touchscreen {

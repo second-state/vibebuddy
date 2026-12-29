@@ -285,6 +285,8 @@ pub struct Device {
     pub box_key: Option<String>,
     /// The firmware takes updates over any link (ADR-0016): no cable, no download mode.
     pub transfer: bool,
+    /// The firmware plays spoken briefs (docs/briefs.md).
+    pub briefs: bool,
     /// The last image sent over the link didn't confirm itself, and the box went back (`FIRMWARE ROLLED BACK`).
     pub rolled_back: bool,
     /// This computer's key, to tell it apart in `paired_computers`.
@@ -426,11 +428,13 @@ pub struct Config {
     pub check_updates: Option<bool>,
     /// Reach the box through the Relay when nothing closer does (ADR-0012); on unless turned off.
     pub relay: bool,
+    /// The box says what an Agent waits for, after the line (docs/briefs.md); off until turned on.
+    pub briefs: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { voice: None, notify_link: true, check_updates: None, relay: true }
+        Self { voice: None, notify_link: true, check_updates: None, relay: true, briefs: false }
     }
 }
 
@@ -542,6 +546,15 @@ mod tests {
         assert_eq!(status.device.screens, None, "firmware that predates the choice says nothing");
         assert_eq!(status.today.busy_seconds, 2217);
         assert!(status.config.notify_link);
+    }
+
+    #[test]
+    fn changing_another_setting_keeps_briefs_on() {
+        let mut config: Config = serde_json::from_str(r#"{"notify_link": true, "briefs": true}"#).expect("config");
+        config.notify_link = false;
+        assert_eq!(serde_json::to_value(&config).expect("json")["briefs"], true);
+        let older: Config = serde_json::from_str(r#"{"notify_link": true}"#).expect("config");
+        assert!(!older.briefs);
     }
 
     #[test]

@@ -124,6 +124,7 @@ enum Message {
     NotifyLink(bool),
     CheckUpdates(bool),
     Relay(bool),
+    Briefs(bool),
     CheckForUpdatesNow,
     OpenReleases,
     ReportProblem,
@@ -886,6 +887,11 @@ impl App {
             Message::Relay(enabled) => {
                 let mut config = self.status.as_ref().map(|status| status.config.clone()).unwrap_or_default();
                 config.relay = enabled;
+                return Task::perform(client::put_config(config), Message::ConfigSaved);
+            }
+            Message::Briefs(enabled) => {
+                let mut config = self.status.as_ref().map(|status| status.config.clone()).unwrap_or_default();
+                config.briefs = enabled;
                 return Task::perform(client::put_config(config), Message::ConfigSaved);
             }
             Message::CheckUpdates(enabled) => {

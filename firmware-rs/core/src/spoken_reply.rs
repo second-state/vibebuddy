@@ -1,6 +1,7 @@
 //! A spoken reply's audio (docs/protocol.md, "Voice commands (experimental)"): the computer sends each reply
 //! of a voice command's turn as an MP3 stream in numbered `voice.audio` chunks, and the box plays the replies
-//! one after another through the same speaker path as announcements.
+//! one after another through the same speaker path as announcements. A spoken brief (docs/briefs.md, `brief.audio`)
+//! is played the same way, as a reply numbered by its brief.
 //!
 //! [`ReplyPlayer`] takes the chunks as they come and hands out the codec's 24 kHz stereo PCM a piece at a time,
 //! like [`crate::adpcm::LineStream`] does for a Character's lines. It holds no hardware: the firmware feeds it
@@ -46,6 +47,8 @@ pub enum ReplyAudio {
     Chunk { reply: u32, seq: u32, data: Vec<u8> },
     /// The reply's audio is over; `seq` follows its last chunk.
     End { reply: u32, seq: u32 },
+    /// Drop the reply that has begun, if one has; those still waiting to begin stay.
+    Skip,
     /// Stop playing and forget every reply.
     Stop,
 }
@@ -56,6 +59,8 @@ struct Reply {
     bytes: Vec<u8>,
     /// Decoded up to here.
     read: usize,
+    /// Some of it was played.
+    begun: bool,
     ended: bool,
     dropped: bool,
 }
@@ -103,6 +108,7 @@ impl ReplyPlayer {
         match audio {
             ReplyAudio::Chunk { reply, seq, data } => self.chunk(reply, seq, Some(&data)),
             ReplyAudio::End { reply, seq } => self.chunk(reply, seq, None),
+            ReplyAudio::Skip => self.skip(),
             // Everything goes, the memory too.
             ReplyAudio::Stop => *self = Self::new(),
         }
@@ -118,6 +124,17 @@ impl ReplyPlayer {
         self.sounding || self.pcm_read < self.pcm_len
     }
 
+    fn skip(&mut self) {
+        if let Some(reply) = self.replies.pop_front_if(|reply| reply.begun) {
+            // What is still to come of it is ignored.
+            self.floor = reply.index + 1;
+            self.decoder = None;
+            self.pcm_len = 0;
+            self.pcm_read = 0;
+            self.sounding = false;
+        }
+    }
+
     /// A chunk of a reply, or with no data its end.
     fn chunk(&mut self, index: u32, seq: u32, data: Option<&[u8]>) {
         if index < self.floor {
@@ -127,7 +144,7 @@ impl ReplyPlayer {
             Some(at) if self.replies[at].index == index => at,
             found => {
                 let at = found.unwrap_or(self.replies.len());
-                let reply = Reply { index, next_seq: 0, bytes: Vec::new(), read: 0, ended: false, dropped: false };
+                let reply = Reply { index, next_seq: 0, bytes: Vec::new(), read: 0, begun: false, ended: false, dropped: false };
                 self.replies.insert(at, reply);
                 at
             }
@@ -197,6 +214,7 @@ impl ReplyPlayer {
                     return false;
                 }
                 self.sounding = true;
+                reply.begun = true;
                 // Once a reply starts, an earlier one that shows up late is passed by.
                 self.floor = self.floor.max(reply.index);
             }
@@ -452,6 +470,31 @@ mod tests {
         // After a stop, a new turn's replies count from 0 again.
         send(&mut player, 0, &[vec![0x55; 3000]]);
         assert_eq!(drain(&mut player, 1000).len(), 0, "no frames, no sound");
+        assert!(!player.pending());
+    }
+
+    #[test]
+    fn skip_drops_the_reply_that_has_begun_and_keeps_the_ones_waiting() {
+        let expected = one_shot(FIXTURE, Decoder::new());
+        let pieces = chunks(FIXTURE, &[768]);
+        let mut player = ReplyPlayer::new();
+        send(&mut player, 1, &pieces);
+        player.apply(ReplyAudio::Skip);
+        let mut buffer = [0u8; 1000];
+        assert_eq!(player.fill(&mut buffer), 1000, "not begun yet: it stays");
+        send(&mut player, 2, &pieces);
+        player.apply(ReplyAudio::Skip);
+        assert!(!player.speaking());
+        player.apply(ReplyAudio::Chunk { reply: 1, seq: 99, data: pieces[0].clone() });
+        assert!(drain(&mut player, 1000) == expected, "only the one waiting, whole");
+
+        // One that has begun and ran dry goes too, and what still comes of it is ignored.
+        let mut player = ReplyPlayer::new();
+        player.apply(ReplyAudio::Chunk { reply: 1, seq: 0, data: FIXTURE[..START_BYTES].to_vec() });
+        drain(&mut player, 1000);
+        assert!(!player.speaking() && player.pending());
+        player.apply(ReplyAudio::Skip);
+        player.apply(ReplyAudio::Chunk { reply: 1, seq: 1, data: FIXTURE[START_BYTES..].to_vec() });
         assert!(!player.pending());
     }
 

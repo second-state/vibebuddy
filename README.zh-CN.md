@@ -133,7 +133,7 @@ Hook 是一个 Rust 二进制 [`hook/`](hook/)（`vibebuddy-hook codex` / `vibeb
 
 OpenCode、Copilot 和 Pi 的这几个文件只属于 VibeBuddy：接入时整份写入，移除时直接删除，不动你自己的配置。
 
-**隐私：** Hook 只转发会话与回合标识、事件名和工作目录，不转发 prompt、助手回复、transcript 或工具结果。判断助手是否在等待回答的规则两个 Agent 共用。
+**隐私：** Hook 只转发会话与回合标识、事件名和工作目录，不转发 prompt、助手回复、transcript 或工具结果。有一个例外，默认关闭：打开「说出 Agent 在等什么」（设置 → 通用）后，Claude Code 和 Codex 的 Hook 还会交出工具调用的描述，或者向你提问的那条回复的最后一段，由 VibeBuddy 发给语音服务商，让盒子念出来（[`docs/briefs.md`](docs/briefs.md)）。判断助手是否在等待回答的规则两个 Agent 共用。
 
 ### GitHub Actions
 

@@ -8,7 +8,7 @@ use iced::{Alignment, Border, Element, Length, Padding};
 use super::Section;
 use super::controls::{
     Fill, pixel, badge, bar, bold, card, card_with, divider, field, heading, note, picker, pill, pill_sized, regular, rows, semibold,
-    setting, small, sprite, switch, tag, trash_pill,
+    setting, setting_with_detail, small, sprite, switch, tag, trash_pill,
 };
 use super::picture::BoxPicture;
 use super::{sprites, theme, view};
@@ -1217,6 +1217,13 @@ impl crate::App {
             setting(tr("Launch at login", &[]), switch(self.launch_at_login, Some(Message::LaunchAtLogin(!self.launch_at_login)))),
             setting(tr("Tell me when the box disconnects or the daemon fails", &[]), switch(notify, have_status.then_some(Message::NotifyLink(!notify)))),
         ];
+        let briefs = self.status.as_ref().is_some_and(|status| status.config.briefs);
+        // Where the Agent's words go, and that the box's firmware is too old to say them when it is.
+        let mut detail = tr("After the needs-input line, the box says what to approve or answer, for Claude Code and Codex. The Agent's words go to the speech provider of the box's voice. Without a key for that provider, you may hear only the line.", &[]);
+        if self.status.as_ref().map(|status| &status.device).is_some_and(|device| device.connected && device.firmware_build.is_some() && !device.briefs) {
+            detail = format!("{detail}\n{}", tr("Update the box's firmware to hear what an Agent is waiting for.", &[]));
+        }
+        settings.push(setting_with_detail(tr("Say what an Agent is waiting for", &[]), detail, switch(briefs, have_status.then_some(Message::Briefs(!briefs)))));
         if self.status.as_ref().is_some_and(|status| status.account.shows_relay_switch()) {
             settings.push(setting(tr("Reach the box through the Relay when it's away from this computer", &[]), switch(relay, have_status.then_some(Message::Relay(!relay)))));
         }

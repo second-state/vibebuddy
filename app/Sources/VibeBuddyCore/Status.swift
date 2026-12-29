@@ -298,6 +298,8 @@ public struct DeviceState: Codable, Equatable {
     public var wifiSeen: [SeenNetwork]?
     /// The firmware takes updates over any link (ADR-0016): no cable, no download mode. Absent from older daemons.
     public var transfer: Bool?
+    /// The firmware plays spoken briefs (docs/briefs.md). Absent from older daemons.
+    public var briefs: Bool?
     /// The last image sent over the link didn't confirm itself, and the box went back (`FIRMWARE ROLLED BACK`).
     public var rolledBack: Bool?
     /// Why the Relay won't carry the link (ADR-0023): `signed_out`, `plan` or `unavailable`. Absent from older daemons.
@@ -306,7 +308,7 @@ public struct DeviceState: Codable, Equatable {
     /// Absent from older daemons; the box's also until the box has said.
     public var relayServer: String?
     public var boxRelay: String?
-    enum CodingKeys: String, CodingKey { case transfer, rolledBack = "rolled_back", relayRefused = "relay_refused", relayServer = "relay_server", boxRelay = "box_relay", wifiNetwork = "wifi_network", wifiNetworks = "wifi_networks", wifiAddress = "wifi_address", wifiError = "wifi_error", wifiSeen = "wifi_seen", relay, busy, connected, port, bridge, network, mode, firmwareBuild = "firmware_build", firmwareVersion = "firmware_version", voice, volume, screens, decoration, foreignFirmware = "foreign_firmware", pin, candidates, unsupportedBoard = "unsupported_board", boxKey = "box_key", computerKey = "computer_key", pairedComputers = "paired_computers" }
+    enum CodingKeys: String, CodingKey { case transfer, briefs, rolledBack = "rolled_back", relayRefused = "relay_refused", relayServer = "relay_server", boxRelay = "box_relay", wifiNetwork = "wifi_network", wifiNetworks = "wifi_networks", wifiAddress = "wifi_address", wifiError = "wifi_error", wifiSeen = "wifi_seen", relay, busy, connected, port, bridge, network, mode, firmwareBuild = "firmware_build", firmwareVersion = "firmware_version", voice, volume, screens, decoration, foreignFirmware = "foreign_firmware", pin, candidates, unsupportedBoard = "unsupported_board", boxKey = "box_key", computerKey = "computer_key", pairedComputers = "paired_computers" }
     public init(connected: Bool, port: String? = nil, bridge: Bool = false, mode: String? = nil, firmwareBuild: String? = nil, firmwareVersion: String? = nil, voice: String? = nil, volume: Int? = nil, foreignFirmware: Bool? = nil) {
         self.connected = connected; self.port = port; self.bridge = bridge; self.mode = mode; self.firmwareBuild = firmwareBuild; self.firmwareVersion = firmwareVersion; self.voice = voice; self.volume = volume
         self.foreignFirmware = foreignFirmware
@@ -390,9 +392,11 @@ public struct DaemonConfig: Codable, Equatable {
     public var checkUpdates: Bool?
     /// Reach the box through the Relay when nothing closer does (ADR-0012); nil, from an older daemon, means on.
     public var relay: Bool?
-    enum CodingKeys: String, CodingKey { case voice, notifyLink = "notify_link", checkUpdates = "check_updates", relay }
-    public init(voice: String? = nil, notifyLink: Bool = true, checkUpdates: Bool? = nil, relay: Bool? = nil) {
-        self.voice = voice; self.notifyLink = notifyLink; self.checkUpdates = checkUpdates; self.relay = relay
+    /// The box says what an Agent waits for, after the line (docs/briefs.md); nil, from an older daemon, means it can't.
+    public var briefs: Bool?
+    enum CodingKeys: String, CodingKey { case voice, notifyLink = "notify_link", checkUpdates = "check_updates", relay, briefs }
+    public init(voice: String? = nil, notifyLink: Bool = true, checkUpdates: Bool? = nil, relay: Bool? = nil, briefs: Bool? = nil) {
+        self.voice = voice; self.notifyLink = notifyLink; self.checkUpdates = checkUpdates; self.relay = relay; self.briefs = briefs
     }
 }
 

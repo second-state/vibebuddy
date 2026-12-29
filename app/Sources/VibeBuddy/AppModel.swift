@@ -220,6 +220,12 @@ final class AppModel: ObservableObject {
         run { _ = try await self.client.putConfig(config) }
     }
 
+    func setBriefs(_ enabled: Bool) {
+        guard var config = status?.config else { return }
+        config.briefs = enabled
+        run { _ = try await self.client.putConfig(config) }
+    }
+
     func setCheckUpdates(_ enabled: Bool) {
         guard var config = status?.config else { return }
         config.checkUpdates = enabled

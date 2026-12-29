@@ -60,6 +60,13 @@ struct KorekoreGeneralPage: View {
                                 isOn: Binding(get: { model.status?.config.notifyLink ?? true }, set: { model.setNotifyLink($0) }))
                             .disabled(model.status == nil)
                     }
+                    // An older daemon doesn't report it.
+                    if let briefs = model.status?.config.briefs {
+                        KDivider()
+                        KRow(String(localized: "Say what an Agent is waiting for"), detail: briefsDetail) {
+                            KToggle(String(localized: "Say what an Agent is waiting for"), isOn: Binding(get: { briefs }, set: { model.setBriefs($0) }))
+                        }
+                    }
                     // ADR-0012: the Relay carries the box's messages through VibeBuddy's server, so it can be turned off.
                     if model.status?.account?.showsRelaySwitch == true {
                         KDivider()
@@ -89,6 +96,13 @@ struct KorekoreGeneralPage: View {
             .padding(.bottom, Theme.Sticker.sm + 4)
         }
         .scrollIndicators(.never)
+    }
+
+    /// Where the Agent's words go, and that the box's firmware is too old to say them when it is.
+    private var briefsDetail: String {
+        let detail = String(localized: "After the needs-input line, the box says what to approve or answer, for Claude Code and Codex. The Agent's words go to the speech provider of the box's voice. Without a key for that provider, you may hear only the line.")
+        guard let device = model.status?.device, device.connected, device.firmwareBuild != nil, device.briefs != true else { return detail }
+        return detail + "\n" + String(localized: "Update the box's firmware to hear what an Agent is waiting for.")
     }
 
     /// Where updates stand, in pixel type (canvas: "BANNERS AND UPDATE STATUS").

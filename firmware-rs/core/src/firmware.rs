@@ -312,6 +312,9 @@ pub struct Firmware {
     /// The turn whose spoken replies are played; None once they were stopped (an announcement, mute, K2, the
     /// overlay closing), and the rest of that turn's audio is then ignored.
     reply_turn: Option<u32>,
+    /// The newest spoken brief (docs/briefs.md) since the last hello, and whether the box plays it. Decided at its
+    /// first piece: one dropped or stopped doesn't start again in the middle of its sentence.
+    brief: Option<(u32, bool)>,
     /// An Agent's news that came while the voice overlay was up: it doesn't take the screen from a conversation
     /// the user is having, the overlay marks it, and it is announced once the overlay closes. The worst one wins.
     voice_held: Option<Occasion>,
@@ -469,6 +472,7 @@ impl Firmware {
             voice_waiting: Vec::new(),
             voice_fed: (0, 0),
             reply_turn: None,
+            brief: None,
             voice_held: None,
         }
     }
@@ -554,6 +558,7 @@ impl Firmware {
         }
         Self::write_value_line(board, "FIRMWARE VERSION ", self.version.as_bytes());
         Self::announce_updates(board);
+        Self::announce_briefs(board);
         self.announce_key(board);
 
         let voices_region = find_partition(board.flash(), "voices");
@@ -1025,6 +1030,10 @@ impl Firmware {
         // stays text only. The announcement is the box's own news and is short; queued behind a reply it
         // could come half a minute late, and two voices taking turns would be one too many.
         self.stop_reply(board);
+        // It also cuts off a brief that has begun; one still waiting to begin plays after it.
+        if matches!(self.brief, Some((_, true))) {
+            board.reply_audio(ReplyAudio::Skip);
+        }
         let queued = self.audio_ready && board.play(first).is_ok() && then.is_none_or(|sound| board.play(sound).is_ok());
         if queued {
             Self::write_value_line(board, "AUDIO QUEUED ", label.as_bytes());
@@ -1204,6 +1213,7 @@ impl Firmware {
                 if let Some(id) = self.display.card_id(index) {
                     let line = text!(80, "{{\"version\":1,\"event\":\"focus\",\"task\":\"{}\"}}\n", core::str::from_utf8(id).unwrap_or_default());
                     board.write(line.as_bytes());
+                    self.stop_brief(board);
                 }
             }
         }
@@ -1266,6 +1276,8 @@ impl Firmware {
 
         match event {
             ButtonEvent::K2Short => {
+                // The user is on the way to the session: no need to go on about it.
+                self.stop_brief(board);
                 Self::write_literal(board, "{\"version\":1,\"event\":\"button\",\"button\":\"K2\",\"action\":\"press\"}\n");
                 return;
             }
@@ -1330,6 +1342,7 @@ impl Firmware {
         // Muting silences a reply at once; unmuting doesn't bring back the rest of that turn.
         if self.muted {
             self.stop_reply(board);
+            self.stop_brief(board);
         }
         let now = board.now_ms();
         let muted = self.muted;
@@ -1524,6 +1537,7 @@ impl Firmware {
     fn start_recording<B: Board>(&mut self, board: &mut B, now: u32, pre_rolled: bool) {
         self.voice.cancel();
         self.stop_reply(board);
+        self.stop_brief(board);
         let started = pre_rolled || {
             self.stop_voice_mic(board);
             self.start_voice_mic(board)
@@ -1594,16 +1608,48 @@ impl Firmware {
                 let line = text!(48, "VOICE AUDIO CUT SHORT {} {}\n", turn, reply);
                 board.write(line.as_bytes());
             }
-            if !self.muted {
-                board.reply_audio(ReplyAudio::End { reply, seq });
-            }
-            return;
         }
-        let Some(data) = string(fields, "data").filter(|_| !self.muted) else { return };
+        if !self.muted {
+            Self::play_piece(board, fields, reply, seq);
+        }
+    }
+
+    /// Hands the player one `voice.audio` or `brief.audio`: the next bytes, or the end.
+    fn play_piece<B: Board>(board: &mut B, fields: &BTreeMap<alloc::string::String, Value>, reply: u32, seq: u32) {
+        if fields.get("end") == Some(&Value::Bool(true)) {
+            return board.reply_audio(ReplyAudio::End { reply, seq });
+        }
+        let Some(data) = string(fields, "data") else { return };
         let mut bytes = alloc::vec![0u8; data.len() / 4 * 3 + 3];
         let Some(count) = decode_base64(data.as_bytes(), &mut bytes) else { return };
         bytes.truncate(count);
         board.reply_audio(ReplyAudio::Chunk { reply, seq, data: bytes });
+    }
+
+    /// `brief.audio`: a piece of a spoken brief (docs/briefs.md). The player holds it until the line before it is
+    /// over. The box plays it in every mode, as it does the line, but not while muted, during a voice command (its
+    /// line is held back too) or while a transfer or a voice pack comes in.
+    fn on_brief_audio<B: Board>(&mut self, board: &mut B, fields: &BTreeMap<alloc::string::String, Value>) {
+        let field = |key| number(fields, key).filter(|value| *value >= 0.0).map(|value| value as u32);
+        let (Some(brief), Some(seq)) = (field("brief"), field("seq")) else { return };
+        if self.brief.is_none_or(|(newest, _)| newest != brief) {
+            let busy = self.voice.is_open() || self.transfer.active() || self.pending_voice_begin.is_some() || self.voices.writing();
+            let plays = self.audio_ready && !self.muted && !busy;
+            self.brief = Some((brief, plays));
+            let line = text!(32, "BRIEF {} {}\n", if plays { "PLAYS" } else { "DROPPED" }, brief);
+            board.write(line.as_bytes());
+        }
+        if matches!(self.brief, Some((_, true))) {
+            Self::play_piece(board, fields, brief, seq);
+        }
+    }
+
+    /// Stops the brief being spoken and any waiting, and ignores what is still to come of the newest.
+    fn stop_brief<B: Board>(&mut self, board: &mut B) {
+        if let Some((_, plays @ true)) = &mut self.brief {
+            *plays = false;
+            board.reply_audio(ReplyAudio::Stop);
+        }
     }
 
     fn stop_voice_mic<B: Board>(&mut self, board: &mut B) {
@@ -2059,6 +2105,9 @@ impl Firmware {
             // A new link starts with voice commands off; the computer offers them after this if it can.
             "device.hello" => {
                 self.set_voice_available(board, false, None, None);
+                // A daemon that restarted counts its briefs from 1 again.
+                self.stop_brief(board);
+                self.brief = None;
                 self.announce_state(board);
             }
             // The daily greeting or a welcome back: a line and nothing else. It isn't agent activity,
@@ -2102,6 +2151,7 @@ impl Firmware {
             }
             "voice.heard" | "voice.reply" | "voice.done" | "voice.error" => self.on_voice_turn(board, fields, event, message.message.as_deref()),
             "voice.audio" => self.on_voice_audio(board, fields),
+            "brief.audio" => self.on_brief_audio(board, fields),
             _ if event.starts_with("voice.") => self.handle_voice_event(board, fields, event),
             _ if event.starts_with("xfer.") => self.handle_transfer(board, fields, event),
             // Pairing is the computer at the other end of the cable telling the box who it is (ADR-0012).
@@ -2343,6 +2393,11 @@ impl Firmware {
         if ota::rolled_back(board.flash(), otadata).unwrap_or(false) {
             Self::write_literal(board, "FIRMWARE ROLLED BACK\n");
         }
+    }
+
+    /// `BRIEFS 1`: this firmware plays spoken briefs (docs/briefs.md).
+    fn announce_briefs<B: Board>(board: &mut B) {
+        Self::write_literal(board, "BRIEFS 1\n");
     }
 
     /// `xfer.ready` or `xfer.ack` with the offset to send from, `xfer.done`, or `xfer.error` with its code; JSON lines,
@@ -2618,6 +2673,7 @@ impl Firmware {
         Self::write_value_line(board, "DISPLAY READY BUILD ", &self.build);
         Self::write_value_line(board, "FIRMWARE VERSION ", self.version.as_bytes());
         Self::announce_updates(board);
+        Self::announce_briefs(board);
         self.announce_key(board);
         Self::write_value_line(board, "MODE ", self.display.mode().name().as_bytes());
         Self::write_value_line(board, "VOICES ", self.voices.current_id().as_bytes());
@@ -2664,6 +2720,7 @@ impl Firmware {
                 // silence first. The wait continues in poll.
                 board.stop_audio();
                 self.stop_reply(board);
+                self.stop_brief(board);
                 self.pending_voice_begin = Some((size as u32, board.now_ms()));
                 self.continue_voice_begin(board);
             }

@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted; ADR-0028 adds one exception, the brief
 ---
 
 # Lines are written in advance, never when they are spoken

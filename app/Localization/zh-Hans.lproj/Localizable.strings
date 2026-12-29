@@ -298,6 +298,9 @@
 "Plug in the cable to change the box's network, update its firmware or see its paired computers." = "插上数据线才能更换盒子的网络、更新固件或查看已配对的电脑。";
 "Reach the box through the Relay when it's away from this computer" = "盒子不在这台电脑旁边时，通过 Relay 连接它";
 "Reach the box through the Relay when it's away from this Mac" = "盒子不在这台 Mac 旁边时，通过 Relay 连接它";
+"Say what an Agent is waiting for" = "说出 Agent 在等什么";
+"After the needs-input line, the box says what to approve or answer, for Claude Code and Codex. The Agent's words go to the speech provider of the box's voice. Without a key for that provider, you may hear only the line." = "提示需要你处理之后，盒子再说一句要你批准或回答什么，支持 Claude Code 和 Codex。Agent 的原话会发给盒子声音的语音服务商。没有这个服务商的密钥时，可能只听到提示。";
+"Update the box's firmware to hear what an Agent is waiting for." = "更新盒子固件后才能听到 Agent 在等什么。";
 "Released firmware doesn't run on it, so no update is offered." = "已发布的固件不能在它上面运行，所以不提供更新。";
 "The box isn't running korekore firmware" = "盒子运行的不是 korekore 固件";
 "The character didn't finish writing, so the box keeps its built-in voice for now. Write it again when you're ready." = "角色没写完，盒子暂时保留内置声音。准备好了再写一次。";
