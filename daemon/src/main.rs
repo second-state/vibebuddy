@@ -15,7 +15,9 @@ mod relay;
 mod resident;
 mod resident_claude;
 mod link_alert;
+mod local_speech;
 mod making;
+mod model_files;
 mod occasions;
 mod own_voices;
 mod persona;
@@ -241,6 +243,20 @@ struct ApiResponse {
 
 #[tokio::main]
 async fn main() {
+    // `vibebuddyd transcribe <file.wav>…`: what recognition on this computer hears in recordings, then exit.
+    let mut args = env::args().skip(1);
+    if args.next().as_deref() == Some("transcribe") {
+        let files: Vec<PathBuf> = args.map(PathBuf::from).collect();
+        let done = tokio::task::spawn_blocking(move || local_speech::transcribe_files(&files)).await;
+        std::process::exit(match done {
+            Ok(Ok(())) => 0,
+            Ok(Err(error)) => {
+                eprintln!("{error}");
+                1
+            }
+            Err(_) => 1,
+        });
+    }
     let log_filter = env::var("RUST_LOG")
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -347,7 +363,14 @@ async fn main() {
         state.voice_keys.clone(),
         own_voices,
     ));
-    let recognizer = speech::new(state.account.clone(), state.voice_keys.clone());
+    let recognizer = match local_speech::models_dir().filter(|_| local_speech::enabled_by_env()) {
+        Some(dir) => {
+            warn!("{}=1: voice commands are recognized on this computer", local_speech::ENABLE_VARIABLE);
+            let activities = state.activities.clone();
+            local_speech::start(dir, Box::new(move || activities.blocking_lock().recent_workspaces()))
+        }
+        None => speech::new(state.account.clone(), state.voice_keys.clone()),
+    };
     state.voice = Arc::new(voice::Voice::new(Some(recognizer), state.resident.clone()).with_synthesizer(Some(synthesizer)));
     if let Some(resident) = state.resident.clone() {
         let wearing = wearing(&state).await;

@@ -2,7 +2,7 @@
 members = ["daemon", "desktop", "firmware-rs/core", "hook", "manifest", "protocol"]
 # The device firmware builds separately with the Xtensa toolchain; see firmware-rs/device. The VibePlay app is its
 # own workspace, for wasm32; the daemon's tests use its core.
-exclude = ["firmware-rs/device", "firmware-rs/vendor/nanomp3-core", "vibeplay-app"]
+exclude = ["firmware-rs/device", "firmware-rs/vendor/nanomp3-core", "daemon/vendor/tinyasr", "vibeplay-app"]
 resolver = "3"
 
 [workspace.package]
@@ -30,3 +30,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [patch.crates-io]
 nanomp3-core = { path = "firmware-rs/vendor/nanomp3-core" }
 iced_tiny_skia = { path = "desktop/vendor/iced_tiny_skia" }
+
+# Speech recognition on the CPU is far too slow without optimization, also in a debug daemon.
+[profile.dev.package.tinyasr]
+opt-level = 3
