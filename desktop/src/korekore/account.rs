@@ -17,7 +17,9 @@ impl crate::App {
     pub(super) fn kk_account(&self) -> Element<'_, Message> {
         let title = |label: String| container(text(label).font(bold()).size(15).color(theme::INK)).padding(Padding::ZERO.left(4));
         let keys = self.status.as_ref().and_then(|status| status.voice_keys.as_ref()).map(|keys| column![title(tr("Your own keys", &[])), self.kk_own_keys(keys)].spacing(14));
-        column![title(tr("Account", &[])), rows(self.kk_account_rows())].push(keys).spacing(14).into()
+        let recognition = self.status.as_ref().and_then(|status| status.recognition.as_ref());
+        let recognition = recognition.map(|recognition| column![title(tr("Speech recognition", &[])), kk_recognition(recognition)].spacing(14));
+        column![title(tr("Account", &[])), rows(self.kk_account_rows())].push(keys).push(recognition).spacing(14).into()
     }
 
     fn kk_account_rows(&self) -> Vec<Element<'_, Message>> {
@@ -434,4 +436,41 @@ impl crate::App {
         .spacing(10)
         .into()
     }
+}
+
+/// What hears voice commands: online, or this computer with how far its model is.
+fn kk_recognition(recognition: &status::Recognition) -> Element<'_, Message> {
+    let on_computer = recognition.on_computer();
+    let choice = |label: String, computer: bool| {
+        let fill = if on_computer == computer { Fill::Sun } else { Fill::Paper };
+        pill(label, fill, Some(Message::RecognizeOnComputer(computer)))
+    };
+    let model = &recognition.model;
+    let state = on_computer.then(|| match model.state.as_str() {
+        "ready" => Some(tag(tr("Ready", &[]), theme::DONE_TEXT)),
+        "preparing" => Some(tag(
+            model.percent.map_or_else(|| tr("Getting ready…", &[]), |percent| tr("Downloading… %@", &[&format!("{percent}%")])),
+            theme::WAIT_TEXT,
+        )),
+        _ => None,
+    });
+    let failed = (on_computer && model.state == "failed").then(|| {
+        row![
+            container(tag(tr("Speech recognition isn't ready: %@", &[&model.problem.as_deref().unwrap_or("—")]), theme::KORE_PINK_TEXT)).width(Length::Fill),
+            pill(tr("Try again", &[]), Fill::Paper, Some(Message::RecognizeOnComputer(true))),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center)
+    });
+    let choices = row![choice(tr("Online", &[]), false), choice(tr("On this computer", &[]), true), Space::new().width(Length::Fill)]
+        .push(state.flatten())
+        .spacing(8)
+        .align_y(Alignment::Center);
+    let line = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding(Padding::from([12, 16])).width(Length::Fill).into() };
+    rows([
+        line(note(tr("What turns your voice commands into text. Online, that is Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English.", &[]))),
+        divider(),
+        line(column![choices].push(failed).spacing(8).into()),
+    ])
+    .into()
 }

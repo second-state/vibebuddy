@@ -1,25 +1,26 @@
 //! Speech recognition on this computer, with tinyasr (daemon/vendor/tinyasr): no key, no account, and the recording
-//! goes nowhere. A prototype: off unless the daemon starts with `VIBEBUDDY_LOCAL_ASR=1`, and then it replaces the
-//! recognizers of [`crate::speech`] altogether, with no fallback to them.
+//! goes nowhere. The user picks it over the online recognizers of [`crate::speech`] in the App
+//! ([`crate::recognition`]).
 //!
-//! The models are downloaded once, into `models/tinyasr-<commit>` in the state directory: about 43 MB at start
-//! (Chinese, the voice activity detector and the language identifier), and 33 MB more the first time a command is
-//! wholly in English. Each is checked against its sha256 before it is used.
+//! The models are downloaded when it is first picked, about 77 MB, into `models/tinyasr-<commit>` in the state
+//! directory: Chinese, English, the voice activity detector and the language identifier. Each is checked against its
+//! sha256 before it is used. They are in memory only while it is picked.
 //!
 //! tinyasr recognizes in one language at a time. The Chinese model also writes the English words said inside a
 //! Chinese sentence, so only a command identified as English goes to the English model. Hot words (the Agents' names,
 //! words people say to them, and the names of the projects Agents worked in lately) make it prefer those spellings.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use serde::Serialize;
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 use crate::model_files::{self, Download};
 use crate::speech::{RecognitionError, Recognizer, Transcript};
-
-pub const ENABLE_VARIABLE: &str = "VIBEBUDDY_LOCAL_ASR";
 
 /// The commit daemon/vendor/tinyasr was copied from; the models must be of the same version.
 const COMMIT: &str = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84";
@@ -48,9 +49,7 @@ const ENGLISH: ModelFile = ModelFile { name: "en-ru-uk.tzf", size: 33_400_935, s
 const LANGUAGE: ModelFile = ModelFile { name: "tinylid.bin", size: 3_878_012, sha256: "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79" };
 const VAD: ModelFile = ModelFile { name: "silero_vad.onnx", size: 1_936_861, sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13" };
 
-pub fn enabled_by_env() -> bool {
-    std::env::var(ENABLE_VARIABLE).is_ok_and(|value| value == "1")
-}
+const FILES: [&ModelFile; 4] = [&VAD, &LANGUAGE, &CHINESE, &ENGLISH];
 
 pub fn models_dir() -> Option<PathBuf> {
     model_files::dir(&format!("tinyasr-{}", &COMMIT[..12]))
@@ -59,106 +58,170 @@ pub fn models_dir() -> Option<PathBuf> {
 /// The projects Agents worked in lately, as their root directories.
 pub type Projects = Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>;
 
+/// How far the models are, for the Apps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Not wanted, so not in memory; perhaps on disk.
+    #[default]
+    Off,
+    /// Being downloaded, or loaded from disk.
+    Preparing,
+    Ready,
+    Failed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ModelStatus {
+    pub state: State,
+    /// Of the download, while there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+    /// Why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
 pub struct LocalRecognizer {
     dir: PathBuf,
     base_url: String,
     projects: Projects,
-    /// Held while the models load, so a failed load is tried again by the next command.
-    loading: Mutex<()>,
-    chinese: OnceLock<Chinese>,
-    english: OnceLock<tinyasr::Models>,
+    /// The user picked it: the models are to be in memory.
+    wanted: AtomicBool,
+    /// Held while the models are prepared, so that is done once at a time.
+    preparing: Mutex<()>,
+    loaded: Mutex<Option<Arc<Loaded>>>,
+    status: Mutex<ModelStatus>,
+    changed: watch::Sender<()>,
 }
 
-/// What every command needs: the language identifier and the Chinese model.
-struct Chinese {
-    models: tinyasr::Models,
+struct Loaded {
     language: tinyasr::lid::Model,
-}
-
-/// The recognizer, with its models loading (and the first time downloading) in the background.
-pub fn start(dir: PathBuf, projects: Projects) -> Arc<dyn Recognizer> {
-    let local = Arc::new(LocalRecognizer::new(dir, projects));
-    let loader = local.clone();
-    std::thread::spawn(move || {
-        if let Err(error) = loader.chinese() {
-            warn!(%error, "speech recognition on this computer isn't ready; the next voice command tries again");
-        }
-    });
-    local
-}
-
-/// Prints what is heard in each WAV file: `vibebuddyd transcribe`.
-pub fn transcribe_files(files: &[PathBuf]) -> Result<(), String> {
-    if files.is_empty() {
-        return Err("usage: vibebuddyd transcribe <16-bit WAV>...".to_owned());
-    }
-    let local = LocalRecognizer::new(models_dir().ok_or("no state directory for the models")?, Box::new(Vec::new));
-    eprintln!("loading the models (the first time, downloading about 43 MB)");
-    local.chinese()?;
-    for file in files {
-        let wav = std::fs::read(file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let started = Instant::now();
-        let heard = local.recognize(&wav).map_err(|error| format!("{}: {}", file.display(), error.message))?;
-        println!("{}\t{}\t{} ms\t{}", file.display(), heard.language.unwrap_or_default(), started.elapsed().as_millis(), heard.text);
-    }
-    Ok(())
+    chinese: tinyasr::Models,
+    english: tinyasr::Models,
 }
 
 impl LocalRecognizer {
-    fn new(dir: PathBuf, projects: Projects) -> Self {
+    pub fn new(dir: PathBuf, projects: Projects) -> Self {
         let base_url = format!("https://raw.githubusercontent.com/dkaraush/tinyasr/{COMMIT}/models");
-        Self { dir, base_url, projects, loading: Mutex::new(()), chinese: OnceLock::new(), english: OnceLock::new() }
+        Self {
+            dir,
+            base_url,
+            projects,
+            wanted: AtomicBool::new(false),
+            preparing: Mutex::new(()),
+            loaded: Mutex::new(None),
+            status: Mutex::default(),
+            changed: watch::channel(()).0,
+        }
     }
 
-    fn chinese(&self) -> Result<&Chinese, String> {
-        if let Some(ready) = self.chinese.get() {
-            return Ok(ready);
+    /// Its models from elsewhere.
+    #[cfg(test)]
+    pub fn at(self, base_url: &str) -> Self {
+        Self { base_url: base_url.to_owned(), ..self }
+    }
+
+    pub fn status(&self) -> ModelStatus {
+        self.status.lock().unwrap().clone()
+    }
+
+    /// Changes each time the status does.
+    pub fn watch(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    /// Prepares the models in the background, also after a failure; returns at once.
+    pub fn start(self: &Arc<Self>) {
+        self.wanted.store(true, Ordering::SeqCst);
+        if self.loaded.lock().unwrap().is_none() {
+            self.set_status(ModelStatus { state: State::Preparing, ..ModelStatus::default() });
         }
-        let _loading = self.lock();
-        if let Some(ready) = self.chinese.get() {
-            return Ok(ready);
+        let local = self.clone();
+        std::thread::spawn(move || {
+            if let Err(error) = local.prepare() {
+                warn!(%error, "speech recognition on this computer isn't ready");
+            }
+        });
+    }
+
+    /// Takes the models out of memory. A download under way is finished, for the next time.
+    pub fn stop(&self) {
+        self.wanted.store(false, Ordering::SeqCst);
+        *self.loaded.lock().unwrap() = None;
+        self.set_status(ModelStatus::default());
+    }
+
+    fn set_status(&self, status: ModelStatus) {
+        let mut current = self.status.lock().unwrap();
+        if *current != status {
+            *current = status;
+            drop(current);
+            self.changed.send_replace(());
+        }
+    }
+
+    /// The status of work under way, unless the user has turned it off meanwhile.
+    fn report(&self, status: ModelStatus) {
+        if self.wanted.load(Ordering::SeqCst) {
+            self.set_status(status);
+        }
+    }
+
+    /// Downloads what is missing and loads the models. Blocking.
+    pub fn prepare(&self) -> Result<(), String> {
+        let _one_at_a_time = self.preparing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.loaded.lock().unwrap().is_some() {
+            return Ok(());
+        }
+        self.report(ModelStatus { state: State::Preparing, ..ModelStatus::default() });
+        let loaded = self.load().inspect_err(|error| self.report(ModelStatus { state: State::Failed, percent: None, problem: Some(error.clone()) }))?;
+        // Under the lock, so that a stop at this moment either clears the models or is seen here.
+        let mut slot = self.loaded.lock().unwrap();
+        if self.wanted.load(Ordering::SeqCst) {
+            *slot = Some(Arc::new(loaded));
+            drop(slot);
+            self.report(ModelStatus { state: State::Ready, ..ModelStatus::default() });
+        }
+        Ok(())
+    }
+
+    fn load(&self) -> Result<Loaded, String> {
+        let missing: Vec<&ModelFile> = FILES.into_iter().filter(|model| !self.path(model).is_file()).collect();
+        let total: u64 = missing.iter().map(|model| model.size).sum();
+        let mut before = 0;
+        for model in missing {
+            self.fetch(model, &mut |so_far| {
+                self.report(ModelStatus { state: State::Preparing, percent: Some(((before + so_far) * 100 / total) as u8), problem: None });
+            })?;
+            before += model.size;
         }
         let started = Instant::now();
-        let vad = read(&self.file(&VAD)?)?;
-        let mut language = tinyasr::lid::Model::from_bytes(&read(&self.file(&LANGUAGE)?)?).map_err(|error| format!("{}: {error}", LANGUAGE.name))?;
+        let vad = read(&self.path(&VAD))?;
+        let mut language = tinyasr::lid::Model::from_bytes(&read(&self.path(&LANGUAGE))?).map_err(|error| format!("{}: {error}", LANGUAGE.name))?;
         language.set_vad(&vad).map_err(|error| format!("{}: {error}", VAD.name))?;
-        let models = self.load(&CHINESE)?;
+        let loaded = Loaded { language, chinese: self.recognizer(&CHINESE)?, english: self.recognizer(&ENGLISH)? };
         info!(ms = started.elapsed().as_millis() as u64, "speech recognition on this computer is ready");
-        Ok(self.chinese.get_or_init(|| Chinese { models, language }))
+        Ok(loaded)
     }
 
-    fn english(&self) -> Result<&tinyasr::Models, String> {
-        if let Some(ready) = self.english.get() {
-            return Ok(ready);
-        }
-        let _loading = self.lock();
-        if let Some(ready) = self.english.get() {
-            return Ok(ready);
-        }
-        let models = self.load(&ENGLISH)?;
-        Ok(self.english.get_or_init(|| models))
-    }
-
-    fn lock(&self) -> MutexGuard<'_, ()> {
-        self.loading.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
-    fn load(&self, model: &ModelFile) -> Result<tinyasr::Models, String> {
-        let mut models = tinyasr::Models::load_file(self.file(model)?, self.file(&VAD)?).map_err(|error| format!("{}: {error}", model.name))?;
+    fn recognizer(&self, model: &ModelFile) -> Result<tinyasr::Models, String> {
+        let mut models = tinyasr::Models::load_file(self.path(model), self.path(&VAD)).map_err(|error| format!("{}: {error}", model.name))?;
         models.set_threads(std::thread::available_parallelism().map_or(1, |count| count.get().min(MAX_THREADS)));
         Ok(models)
     }
 
-    /// The model on disk, downloaded if it isn't there yet. It appears under its name only once checked and complete.
-    fn file(&self, model: &ModelFile) -> Result<PathBuf, String> {
-        let path = self.dir.join(model.name);
-        if path.is_file() {
-            return Ok(path);
-        }
+    fn path(&self, model: &ModelFile) -> PathBuf {
+        self.dir.join(model.name)
+    }
+
+    /// Downloads and unpacks a model, which appears under its name only once checked and complete.
+    fn fetch(&self, model: &ModelFile, progress: &mut dyn FnMut(u64)) -> Result<(), String> {
+        let path = self.path(model);
         let url = format!("{}/{}.gz", self.base_url, model.name);
         info!(%url, "downloading a speech recognition model");
         let packed = self.dir.join(format!("{}.{}.gz", model.name, std::process::id()));
-        model_files::download(&Download { url: &url, size: model.size, sha256: model.sha256 }, &packed, &mut |_| {})?;
+        model_files::download(&Download { url: &url, size: model.size, sha256: model.sha256 }, &packed, progress)?;
         let partial = model_files::partial(&path);
         let unpacked = std::fs::File::open(&packed)
             .and_then(|file| std::io::copy(&mut flate2::read::GzDecoder::new(file), &mut std::fs::File::create(&partial)?))
@@ -168,22 +231,20 @@ impl LocalRecognizer {
             let _ = std::fs::remove_file(&partial);
             return Err(format!("{}: {error}", path.display()));
         }
-        Ok(path)
+        Ok(())
     }
 }
 
 impl Recognizer for LocalRecognizer {
     fn recognize(&self, wav: &[u8]) -> Result<Transcript, RecognitionError> {
+        let Some(loaded) = self.loaded.lock().unwrap().clone() else {
+            return Err("Speech recognition on the computer isn't ready.".to_owned().into());
+        };
         let (samples, rate) = parse_wav(wav)?;
-        // The user isn't left holding on through a download.
-        if self.chinese.get().is_none() && matches!(self.loading.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
-            return Err("Speech recognition is still loading. Try again soon.".to_owned().into());
-        }
         let audio = resample(&samples, rate);
-        let chinese = self.chinese()?;
         // Nothing said: the language identifier finds no speech.
-        let Some((language, _)) = chinese.language.detect(&audio, &["zh", "en"]) else { return Ok(Transcript::default()) };
-        let models = if language == "en" { self.english()? } else { &chinese.models };
+        let Some((language, _)) = loaded.language.detect(&audio, &["zh", "en"]) else { return Ok(Transcript::default()) };
+        let models = if language == "en" { &loaded.english } else { &loaded.chinese };
         let projects: Vec<String> = (self.projects)().iter().filter_map(|root| project_name(root)).take(MAX_PROJECTS).collect();
         let hot_words: Vec<&str> = HOT_WORDS.into_iter().chain(projects.iter().map(String::as_str)).collect();
         let mut transcription = tinyasr::Transcription::new(models, &language, tinyasr::DEFAULT_BEAM)?;
@@ -192,6 +253,11 @@ impl Recognizer for LocalRecognizer {
         transcription.finish();
         let words: Vec<tinyasr::Word> = transcription.flatten().collect();
         Ok(Transcript { text: text(&words), language: Some(language) })
+    }
+
+    /// `not_ready` until the models are loaded, so the box says so before anyone speaks.
+    fn refusal(&self) -> Option<&'static str> {
+        self.loaded.lock().unwrap().is_none().then_some("not_ready")
     }
 }
 
@@ -315,13 +381,19 @@ mod tests {
     fn a_model_is_used_only_when_its_sha256_is_right() {
         let base = model_files::tests::serve(b"not the model");
         let dir = crate::voice_keys::tests::scratch("local-speech");
-        let local = LocalRecognizer { base_url: base, ..LocalRecognizer::new(dir.clone(), Box::new(Vec::new)) };
-        let error = local.recognize(&crate::voice::wav(&[0; 2400])).unwrap_err();
-        assert!(error.reason == "unavailable" && error.message.contains("sha256"), "{error}");
+        let local = LocalRecognizer::new(dir.clone(), Box::new(Vec::new)).at(&base);
+        assert_eq!((local.status(), local.refusal()), (ModelStatus::default(), Some("not_ready")));
+        local.wanted.store(true, Ordering::SeqCst);
+        let error = local.prepare().unwrap_err();
+        assert!(error.contains("sha256"), "{error}");
+        assert_eq!(local.status(), ModelStatus { state: State::Failed, percent: None, problem: Some(error) });
+        assert_eq!(local.recognize(&crate::voice::wav(&[0; 2400])).unwrap_err().reason, "unavailable");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing is left behind");
+        // Turned off, a failure is no longer the user's concern, nor is one that comes late.
+        local.stop();
+        assert!(local.prepare().is_err());
+        assert_eq!(local.status(), ModelStatus::default());
         let _ = std::fs::remove_dir_all(&dir);
-        let _loading = local.loading.lock().unwrap();
-        assert!(local.recognize(&crate::voice::wav(&[0; 2400])).unwrap_err().message.contains("still loading"));
     }
 
     #[test]

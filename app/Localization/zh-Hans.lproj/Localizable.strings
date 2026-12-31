@@ -486,8 +486,19 @@
 "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one." = "火山引擎拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
 "Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit." = "Groq 负责把语音指令识别成文字。填上你自己的 Groq 密钥（在 console.groq.com 申请）后，录音直接发给 Groq，费用记在你在那里的账户上。没有这个密钥时，语音指令要这台电脑登录才能用，用的是你的语音额度。";
 "Groq refused your own key. Voice commands stop until you set another one." = "Groq 拒绝了你自己的密钥。换一个密钥之前，语音指令用不了。";
-"Voice commands need your own Groq key, or this computer signed in to VibeBuddy. Set the key under Your own keys, or sign in, on the General page." = "语音指令需要你自己的 Groq 密钥，或者这台电脑登录 VibeBuddy。请在通用页的“自己的密钥”里填上密钥，或者登录。";
+"Voice commands need your own Groq key, this computer signed in to VibeBuddy, or speech recognition on this computer. Set one of them up on the General page." = "语音指令需要你自己的 Groq 密钥、这台电脑登录 VibeBuddy，或者使用本机语音识别。请在通用页设置其中一种。";
 "Couldn't save your own key: %@" = "保存自己的密钥失败：%@";
+
+/* Speech recognition: online or on this computer */
+"Speech recognition" = "语音识别";
+"What turns your voice commands into text. Online, that is Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English." = "把语音指令识别成文字的方式。在线识别用你自己的 Groq 密钥，没有密钥时用 VibeBuddy 的语音服务。本机识别不用密钥，也不用登录，录音只留在这台电脑上；第一次使用要下载约 77 MB，能识别中文和英文。";
+"Online" = "在线识别";
+"On this computer" = "本机识别";
+"Downloading… %@" = "正在下载… %@";
+"Getting ready…" = "正在准备…";
+"Speech recognition isn't ready: %@" = "语音识别没准备好：%@";
+"Couldn't change speech recognition: %@" = "切换语音识别失败：%@";
+"Ready" = "已就绪";
 
 /* Making a Character (ADR-0023) */
 "Name" = "名字";
@@ -590,7 +601,7 @@
 "Voice commands" = "语音指令";
 "Beta" = "体验版";
 "On while the daemon runs with VIBEBUDDY_RESIDENT_SESSION=1." = "daemon 带着 VIBEBUDDY_RESIDENT_SESSION=1 运行时一直开启。";
-"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, or to Groq with your own key." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务，填了自己的 Groq 密钥时发到 Groq。";
+"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, or to Groq with your own key, or stays on this computer: pick which on the General page." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务，填了自己的 Groq 密钥时发到 Groq；也可以只留在这台电脑上，在通用页选择。";
 "Your drawings · voice: %@" = "你的画 · 声音：%@";
 "Production" = "正式";
 "Staging" = "测试";

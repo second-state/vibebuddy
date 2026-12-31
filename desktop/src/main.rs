@@ -281,6 +281,9 @@ enum Message {
     ClearOwnKey(client::KeyProvider),
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
+    /// What hears voice commands: this computer, or online.
+    RecognizeOnComputer(bool),
+    RecognitionPicked(Result<(), String>),
     Done(Result<(), String>),
     Quit,
     /// A section picked in the korekore UI's sidebar (ADR-0021).
@@ -1526,6 +1529,12 @@ impl App {
                 Ok(()) => self.own_key_drafts[provider as usize].clear(),
                 Err(error) => self.notice = Some(Err(tr("Couldn't save your own key: %@", &[&error]))),
             },
+            Message::RecognizeOnComputer(on) => return Task::perform(client::set_recognition(on), Message::RecognitionPicked),
+            Message::RecognitionPicked(result) => {
+                if let Err(error) = result {
+                    self.notice = Some(Err(tr("Couldn't change speech recognition: %@", &[&error])));
+                }
+            }
             Message::Done(result) => {
                 // The box answers a volume change through the status stream; drop the dragged value then.
                 self.volume = None;

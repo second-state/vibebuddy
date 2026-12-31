@@ -225,6 +225,16 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
+    /// Picks what hears voice commands: a model on this computer, whose download this starts, or online.
+    func setRecognition(onComputer: Bool) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["choice": onComputer ? "computer" : "online"])
+        var request = request("/v1/recognition", method: "PUT", body: body, contentType: "application/json")
+        request.timeoutInterval = 10
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
+    }
+
     /// The voices a made Character can speak with.
     func characterVoices() async throws -> [CharacterVoice] {
         try await get("/v1/voices")

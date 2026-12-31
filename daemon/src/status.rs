@@ -465,6 +465,8 @@ pub struct Status {
     pub account: crate::account::AccountStatus,
     /// Which of the user's own keys for spoken replies are set, and refused (ADR-0023); never a key.
     pub voice_keys: crate::voice_keys::VoiceKeysStatus,
+    /// What hears voice commands, and how far its models are when that is this computer.
+    pub recognition: crate::recognition::RecognitionStatus,
     /// The Character being made, or the last one made, since the daemon started (ADR-0023).
     pub making: Option<crate::making::MakingStatus>,
     /// Every VibePlay paired with this computer or found on the network (ADR-0025).

@@ -73,7 +73,8 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
  "updates":{"enabled":true,"last_check":"2026-10-21T13:51:00+08:00"},
  "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
- "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false}},
+ "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":true,"refused":false}},
+ "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
@@ -145,6 +146,10 @@ fn draw_the_korekore_pages() {
     save("page-device-tall", (954.0, 1500.0), element);
     app.vibeplay_pairing = None;
     app.vibeplay_code.clear();
+    // The whole General page, down to speech recognition.
+    app.tab = Section::General.tab();
+    let element: Element<'_, Message> = app.view(iced::window::Id::unique());
+    save("page-general-tall", (954.0, 1500.0), element);
     // The whole Character page, down to the grid's last row.
     app.tab = Section::Character.tab();
     let element: Element<'_, Message> = app.view(iced::window::Id::unique());
