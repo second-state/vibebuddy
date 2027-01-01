@@ -226,6 +226,16 @@ struct DaemonClient {
         try await putVoiceKeys([service: server.map { $0 as Any } ?? NSNull()])
     }
 
+    /// Changes what is given of Qwen's settings: `region`, where the key is from, or `voice`.
+    func setQwen(_ change: [String: String]) async throws {
+        try await putVoiceKeys(["qwen": change])
+    }
+
+    /// Sets the user's own Qwen key, or clears it with nil.
+    func setQwenKey(_ key: String?) async throws {
+        try await putVoiceKeys(["qwen": ["key": key.map { $0 as Any } ?? NSNull()]])
+    }
+
     private func putVoiceKeys(_ change: [String: Any]) async throws {
         let body = try JSONSerialization.data(withJSONObject: change)
         var request = request("/v1/voice-keys", method: "PUT", body: body, contentType: "application/json")

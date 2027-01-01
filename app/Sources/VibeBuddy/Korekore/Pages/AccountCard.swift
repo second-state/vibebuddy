@@ -122,6 +122,7 @@ struct KorekoreAccountCard: View {
         let ways = [
             ("character", String(localized: "The character's voice")),
             ("server", String(localized: "Your own server")),
+            ("qwen", String(localized: "Qwen")),
             ("computer", String(localized: "On this computer")),
         ]
         return KRows {
@@ -146,21 +147,50 @@ struct KorekoreAccountCard: View {
                         await saveServer("synthesis", server)
                     }
                 }
+            case "qwen":
+                row { KNote(String(localized: "Each reply goes straight to Alibaba Cloud with your own key from Model Studio, billed to your account there. Replies use the voice you pick below, not the character's.")) }
+                if let qwen = keys.qwen { qwenRows(qwen) }
             case "computer":
                 modelRow(String(localized: "It needs no key, and the text of your replies stays here. Replies use the voice you pick below, not the character's. It downloads about 7 MB once."), reply.model)
                 KDivider()
-                row {
-                    Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(reply.voices, id: \.self) { voice in
-                        Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
-                    }
-                }
+                voicesRow(reply.voices, picked: reply.voice) { setReplyVoice(voice: $0) }
                 if reply.model.state == "failed" {
                     KDivider()
                     failedRow(String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")")) { setReplyVoice(way: "computer") }
                 }
             // One newer than this App.
             default: row { KNote(reply.way) }
+            }
+        }
+    }
+
+    /// The user's own Qwen key, where it is from, and Qwen's voices, each after a divider.
+    @ViewBuilder private func qwenRows(_ qwen: VoiceKeysStatus.Qwen) -> some View {
+        if !qwen.set {
+            KDivider()
+            row { warning(String(localized: "You have no Qwen key yet, so replies stay text.")) }
+        }
+        KDivider()
+        KorekoreOwnKeyRow(title: String(localized: "Qwen"), key: qwen.key,
+                          refused: String(localized: "Alibaba Cloud refused your own key. Replies stay silent until you set another one or change where it is from.")) { key in
+            await saving { try await model.client.setQwenKey(key) }
+        }
+        KDivider()
+        row {
+            Text("The key is from").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+            ForEach([("china", String(localized: "China (Beijing)")), ("international", String(localized: "International (Singapore)"))], id: \.0) { region, label in
+                Button(label) { setQwen(["region": region]) }.kButton(region == qwen.region ? .sun : .paper)
+            }
+        }
+        KDivider()
+        voicesRow(qwen.voices, picked: qwen.voice) { setQwen(["voice": $0]) }
+    }
+
+    private func voicesRow(_ voices: [String], picked: String, pick: @escaping (String) -> Void) -> some View {
+        row {
+            Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(voices, id: \.self) { voice in
+                Button(replyVoiceName(voice)) { pick(voice) }.kButton(voice == picked ? .sun : .paper)
             }
         }
     }
@@ -232,20 +262,33 @@ struct KorekoreAccountCard: View {
         }
     }
 
-    /// One of this computer's voices, as the user reads it; one newer than this App by its id.
+    /// A voice of this computer or of Qwen's, as the user reads it; one newer than this App by its id.
     private func replyVoiceName(_ voice: String) -> String {
         switch voice {
         case "suqing": String(localized: "Suqing (female)")
         case "linxi": String(localized: "Linxi (female)")
         case "luchuan": String(localized: "Luchuan (male)")
+        case "longanhuan_v3.1": String(localized: "Anhuan (female)")
+        case "longanlingxin_v3.1": String(localized: "Lingxin (female)")
+        case "longanfengyue_v3.1": String(localized: "Fengyue (female)")
+        case "xunanchuan_v3.1": String(localized: "Nanchuan (male)")
+        case "loongbella_v3.1": String(localized: "Bella (female)")
         default: voice
         }
     }
 
     /// The status stream then shows the change.
     private func setReplyVoice(way: String? = nil, voice: String? = nil) {
+        changeVoice { try await model.client.setReplyVoice(way: way, voice: voice) }
+    }
+
+    private func setQwen(_ change: [String: String]) {
+        changeVoice { try await model.client.setQwen(change) }
+    }
+
+    private func changeVoice(_ change: @escaping () async throws -> Void) {
         Task {
-            do { try await model.client.setReplyVoice(way: way, voice: voice) } catch {
+            do { try await change() } catch {
                 model.lastError = String(localized: "Couldn't change the voice for replies: \(error.localizedDescription)")
             }
         }
@@ -294,8 +337,12 @@ struct KorekoreAccountCard: View {
 
     /// The status stream then shows the key as set or not; true when the daemon took it.
     private func saveKey(_ provider: String, _ key: String?) async -> Bool {
+        await saving { try await model.client.setVoiceKey(provider, key) }
+    }
+
+    private func saving(_ change: () async throws -> Void) async -> Bool {
         do {
-            try await model.client.setVoiceKey(provider, key)
+            try await change()
             return true
         } catch {
             model.lastError = String(localized: "Couldn't save your own key: \(error.localizedDescription)")

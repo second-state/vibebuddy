@@ -524,6 +524,18 @@
 "Suqing (female)" = "苏晴（女声）";
 "Linxi (female)" = "林溪（女声）";
 "Luchuan (male)" = "陆川（男声）";
+"Qwen" = "千问";
+"Each reply goes straight to Alibaba Cloud with your own key from Model Studio, billed to your account there. Replies use the voice you pick below, not the character's." = "用你自己的阿里云百炼密钥。回复直接发给阿里云，费用记在你在那里的账户上。回复用你在下面选的声音，不用角色的声音。";
+"You have no Qwen key yet, so replies stay text." = "还没有千问的密钥，所以回复只显示文字。";
+"Alibaba Cloud refused your own key. Replies stay silent until you set another one or change where it is from." = "阿里云拒绝了你自己的密钥。换一个密钥，或者改对密钥的来源之前，回复不会出声。";
+"The key is from" = "密钥来自";
+"China (Beijing)" = "中国（北京）";
+"International (Singapore)" = "国际（新加坡）";
+"Anhuan (female)" = "龙安欢（女声）";
+"Lingxin (female)" = "龙安灵心（女声）";
+"Fengyue (female)" = "龙安风悦（女声）";
+"Nanchuan (male)" = "许南川（男声）";
+"Bella (female)" = "Bella（女声）";
 "The voice isn't ready, so replies stay text: %@" = "本机声音还没准备好，回复暂时只显示文字：%@";
 "Couldn't change the voice for replies: %@" = "更改回复的声音失败：%@";
 

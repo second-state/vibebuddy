@@ -104,7 +104,7 @@ public struct ReplyVoiceStatus: Codable, Equatable {
         public var problem: String?
         public init(state: String, percent: Int? = nil, problem: String? = nil) { self.state = state; self.percent = percent; self.problem = problem }
     }
-    /// `character`, `server` (the user's own) or `computer`.
+    /// `character`, `server` (the user's own), `qwen` or `computer`.
     public var way: String
     /// The one picked of this computer's `voices`.
     public var voice: String
@@ -127,12 +127,27 @@ public struct VoiceKeysStatus: Codable, Equatable {
     /// Speech servers of the user's own (ADR-0029); nil from a daemon before them.
     public var recognition: Server?
     public var synthesis: Server?
-    public init(elevenlabs: Key, volc: Key, groq: Key? = nil, recognition: Server? = nil, synthesis: Server? = nil) {
+    /// Nil from a daemon before it (ADR-0032).
+    public var qwen: Qwen?
+    public init(elevenlabs: Key, volc: Key, groq: Key? = nil, recognition: Server? = nil, synthesis: Server? = nil, qwen: Qwen? = nil) {
         self.elevenlabs = elevenlabs
         self.volc = volc
         self.groq = groq
         self.recognition = recognition
         self.synthesis = synthesis
+        self.qwen = qwen
+    }
+
+    /// The user's own Qwen key, without the key, and the voice it speaks in.
+    public struct Qwen: Codable, Equatable {
+        public var set: Bool
+        public var refused: Bool
+        /// Where the key is from: `china` or `international`.
+        public var region: String
+        /// The one picked of its `voices`.
+        public var voice: String
+        public var voices: [String]
+        public var key: Key { Key(set: set, refused: refused) }
     }
 
     /// Its key never comes back, like the others.

@@ -75,7 +75,8 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
  "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
    "recognition":{"set":false,"refused":false},
-   "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}},
+   "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"},
+   "qwen":{"set":true,"refused":false,"region":"china","voice":"longanhuan_v3.1","voices":["longanhuan_v3.1","longanlingxin_v3.1","longanfengyue_v3.1","xunanchuan_v3.1","loongbella_v3.1"]}},
  "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
  "reply_voice":{"way":"computer","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
@@ -155,6 +156,8 @@ fn draw_the_korekore_pages() {
         ("character", "service", "character", "off", true),
         ("unset", "groq", "character", "off", false),
         ("server", "server", "server", "off", true),
+        ("qwen", "groq", "qwen", "off", true),
+        ("qwen-unset", "groq", "qwen", "off", false),
         ("computer", "computer", "computer", "preparing", true),
         ("failed", "computer", "computer", "failed", true),
     ];
@@ -167,7 +170,9 @@ fn draw_the_korekore_pages() {
             model.state = state.to_owned();
             model.problem = Some("downloading mili-yomi-zh-q4_1.gguf: timed out".to_owned());
         }
-        status.voice_keys.as_mut().expect("the sample").elevenlabs.set = keyed;
+        let keys = status.voice_keys.as_mut().expect("the sample");
+        keys.elevenlabs.set = keyed;
+        keys.qwen.as_mut().expect("the sample").key.set = keyed;
         let element: Element<'_, Message> = app.view(iced::window::Id::unique());
         save(&format!("page-general-{name}"), (954.0, 1400.0), element);
     }

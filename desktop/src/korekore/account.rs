@@ -163,6 +163,7 @@ impl crate::App {
         let ways = [
             ("character", tr("The character's voice", &[])),
             ("server", tr("Your own server", &[])),
+            ("qwen", tr("Qwen", &[])),
             ("computer", tr("On this computer", &[])),
         ];
         let mut items = vec![line(note(tr("What speaks the buddy's replies to your voice commands. Their text goes only to the one you pick. The character's announcements don't change.", &[])))];
@@ -186,15 +187,28 @@ impl crate::App {
                     items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("Speech server", &[]), server, refused));
                 }
             }
+            "qwen" => {
+                items.push(line(note(tr("Each reply goes straight to Alibaba Cloud with your own key from Model Studio, billed to your account there. Replies use the voice you pick below, not the character's.", &[]))));
+                if let Some(qwen) = &keys.qwen {
+                    if !qwen.key.set {
+                        items.push(divider());
+                        items.push(line(warning(tr("You have no Qwen key yet, so replies stay text.", &[]))));
+                    }
+                    items.push(divider());
+                    let refused = tr("Alibaba Cloud refused your own key. Replies stay silent until you set another one or change where it is from.", &[]);
+                    items.push(self.kk_own_key(client::KeyProvider::Qwen, tr("Qwen", &[]), &qwen.key, refused));
+                    items.push(divider());
+                    let regions = [("china", tr("China (Beijing)", &[])), ("international", tr("International (Singapore)", &[]))];
+                    let from = text(tr("The key is from", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+                    items.push(line(row![from, ways_row(regions, &qwen.region, Message::PickQwenRegion)].spacing(8).align_y(Alignment::Center)));
+                    items.push(divider());
+                    items.push(line(voices_row(&qwen.voices, &qwen.voice, Message::PickQwenVoice)));
+                }
+            }
             "computer" => {
                 items.push(line(model_row(tr("It needs no key, and the text of your replies stays here. Replies use the voice you pick below, not the character's. It downloads about 7 MB once.", &[]), &reply.model)));
                 items.push(divider());
-                let mut voices = row![text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
-                for voice in &reply.voices {
-                    let fill = if *voice == reply.voice { Fill::Sun } else { Fill::Paper };
-                    voices = voices.push(pill(reply_voice_name(voice), fill, Some(Message::PickReplyVoice(voice.clone()))));
-                }
-                items.push(line(voices));
+                items.push(line(voices_row(&reply.voices, &reply.voice, Message::PickReplyVoice)));
                 if reply.model.state == "failed" {
                     items.push(divider());
                     items.push(line(failed_row(tr("The voice isn't ready, so replies stay text: %@", &[&reply.model.problem.as_deref().unwrap_or("—")]), Message::PickReplyWay("computer"))));
@@ -600,11 +614,26 @@ fn failed_row(message: String, again: Message) -> Element<'static, Message> {
 }
 
 /// One of this computer's voices, as the user reads it; one newer than this App by its id.
+/// The voices to pick from, with the picked one filled.
+fn voices_row(voices: &[String], picked: &str, pick: fn(String) -> Message) -> Element<'static, Message> {
+    let mut pills = row![text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+    for voice in voices {
+        let fill = if voice == picked { Fill::Sun } else { Fill::Paper };
+        pills = pills.push(pill(reply_voice_name(voice), fill, Some(pick(voice.clone()))));
+    }
+    pills.into()
+}
+
 fn reply_voice_name(voice: &str) -> String {
     match voice {
         "suqing" => tr("Suqing (female)", &[]),
         "linxi" => tr("Linxi (female)", &[]),
         "luchuan" => tr("Luchuan (male)", &[]),
+        "longanhuan_v3.1" => tr("Anhuan (female)", &[]),
+        "longanlingxin_v3.1" => tr("Lingxin (female)", &[]),
+        "longanfengyue_v3.1" => tr("Fengyue (female)", &[]),
+        "xunanchuan_v3.1" => tr("Nanchuan (male)", &[]),
+        "loongbella_v3.1" => tr("Bella (female)", &[]),
         other => other.to_owned(),
     }
 }

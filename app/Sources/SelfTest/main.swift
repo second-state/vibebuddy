@@ -605,6 +605,9 @@ do {
     let servers = try StatusCoding.decoder().decode(VoiceKeysStatus.self, from: Data(#"{"elevenlabs":{"set":false,"refused":false},"volc":{"set":false,"refused":false},"recognition":{"set":false,"refused":false},"synthesis":{"set":true,"refused":true,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}}"#.utf8))
     check(servers.recognition == .init(set: false) && servers.synthesis?.refused == true, "the status says which speech servers are set and refused")
     check(servers.synthesis?.summary == "kokoro · af_sky · http://127.0.0.1:8880/v1", "a speech server is summed up without its key")
+    check(older.qwen == nil, "a daemon before Qwen says nothing about it")
+    let qwen = try StatusCoding.decoder().decode(VoiceKeysStatus.self, from: Data(#"{"elevenlabs":{"set":false,"refused":false},"volc":{"set":false,"refused":false},"qwen":{"set":true,"refused":true,"region":"international","voice":"a","voices":["a","b"]}}"#.utf8)).qwen
+    check(qwen?.key == .init(set: true, refused: true) && qwen?.region == "international" && qwen?.voices == ["a", "b"], "the status says how Qwen is set")
     let catalog = try JSONDecoder().decode([CharacterVoice].self, from: Data(#"[{"id":"ada","provider":"elevenlabs","voice":"t","language":"en","gender":"female","name":"Ada","own":false},{"id":"wanwanxiaohe","provider":"volc","voice":"z","language":"zh","gender":"female","name":"Xiaohe","own":false}]"#.utf8))
     check(VoiceKeysStatus.offered(catalog, keys: older).map(\.id) == ["ada"], "Volcano Engine voices aren't offered without a key for it")
     check(VoiceKeysStatus.offered(catalog, keys: older, kept: "wanwanxiaohe").count == 2, "a Volcano Engine voice already chosen stays")
