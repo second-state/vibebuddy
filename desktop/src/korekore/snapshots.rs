@@ -168,7 +168,7 @@ fn draw_the_korekore_pages() {
             model.problem = Some("downloading the model: timed out".to_owned());
         }
         status.voice_keys.as_mut().expect("the sample").elevenlabs.set = keyed;
-        // As "Fill in Groq's" leaves it.
+        // As "Use Groq's address" leaves it.
         app.speech_server_drafts[client::SpeechServer::Recognition as usize] = match name {
             "server" => client::SpeechServerDraft { url: client::GROQ_URL.to_owned(), model: client::GROQ_MODEL.to_owned(), ..Default::default() },
             _ => Default::default(),

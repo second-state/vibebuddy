@@ -486,6 +486,7 @@
 "This server refused the key. Voice commands fail until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，语音指令用不了：请清除后重新设置。";
 "This server refused the key. Replies stay silent until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，回复不会出声：请清除后重新设置。";
 "Address, ending in /v1" = "地址，以 /v1 结尾";
+"Groq key, from console.groq.com" = "Groq 密钥，在 console.groq.com 申请";
 "Key, if it needs one" = "密钥，不需要就留空";
 "Couldn't save the server: %@" = "保存服务失败：%@";
 "Model" = "模型";
@@ -495,7 +496,7 @@
 "Service" = "服务";
 "Uses your voice credit." = "使用你的语音额度。";
 "Sign in above to use it." = "请先在上面登录。";
-"Fill in Groq's" = "填入 Groq 的地址";
+"Use Groq's address" = "填入 Groq 的地址";
 "A server that works like OpenAI's, online or on this computer" = "兼容 OpenAI 接口的服务，在线或在这台电脑上运行都可以";
 "No key and no sign-in, and your recordings stay here. Downloads about 77 MB once." = "不用密钥，不用登录，录音只留在这台电脑上。第一次使用要下载约 77 MB。";
 "Your own server" = "自己的服务";
