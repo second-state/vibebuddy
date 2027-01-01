@@ -77,8 +77,8 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
    "recognition":{"set":false,"refused":false},
    "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"},
    "qwen":{"set":true,"refused":false,"region":"china","voice":"longanhuan_v3.1","voices":["longanhuan_v3.1","longanlingxin_v3.1","longanfengyue_v3.1","xunanchuan_v3.1","loongbella_v3.1"]}},
- "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
- "reply_voice":{"way":"computer","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
+ "recognition":{"choice":"computer","online":"groq","model":{"state":"preparing","percent":42}},
+ "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
@@ -168,7 +168,7 @@ fn draw_the_korekore_pages() {
         reply.way = way.to_owned();
         for model in [&mut recognition.model, &mut reply.model] {
             model.state = state.to_owned();
-            model.problem = Some("downloading mili-yomi-zh-q4_1.gguf: timed out".to_owned());
+            model.problem = Some("downloading the model: timed out".to_owned());
         }
         let keys = status.voice_keys.as_mut().expect("the sample");
         keys.elevenlabs.set = keyed;

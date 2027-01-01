@@ -108,11 +108,11 @@ do {
     check(account == AccountStatus(available: true, signedIn: true, githubID: 583231, githubLogin: "octocat"), "account decodes")
     check(status.voiceKeys == nil, "an older daemon: no own keys")
     check(status.recognition == nil, "an older daemon: speech recognition only online")
-    let recognition = try StatusCoding.decoder().decode(RecognitionStatus.self, from: Data(#"{"choice":"computer","model":{"state":"preparing","percent":42}}"#.utf8))
+    let recognition = try StatusCoding.decoder().decode(RecognitionStatus.self, from: Data(#"{"choice":"computer","online":"groq","model":{"state":"preparing","percent":42}}"#.utf8))
     check(recognition.choice == "computer" && recognition.model == .init(state: "preparing", percent: 42), "speech recognition on this computer decodes")
     check(status.replyVoice == nil, "an older daemon: only the Character's voice")
-    let reply = try StatusCoding.decoder().decode(ReplyVoiceStatus.self, from: Data(#"{"way":"computer","voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#.utf8))
-    check(reply == ReplyVoiceStatus(way: "computer", voice: "linxi", voices: ["suqing", "linxi"], model: .init(state: "preparing", percent: 42)), "a voice on this computer decodes")
+    let reply = try StatusCoding.decoder().decode(ReplyVoiceStatus.self, from: Data(#"{"way":"computer","online":"server","voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#.utf8))
+    check(reply == ReplyVoiceStatus(way: "computer", online: "server", voice: "linxi", voices: ["suqing", "linxi"], model: .init(state: "preparing", percent: 42)), "a voice on this computer decodes")
     let keys = try StatusCoding.decoder().decode(VoiceKeysStatus.self, from: Data("""
     {"elevenlabs":{"set":true,"refused":true},"volc":{"set":false,"refused":false}}
     """.utf8))

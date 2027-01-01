@@ -282,18 +282,18 @@ enum Message {
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
     /// What hears voice commands: `service`, `groq`, `server` or `computer`.
-    PickRecognition(&'static str),
+    PickRecognition(String),
     RecognitionPicked(Result<(), String>),
     SpeechServerDraft(client::SpeechServer, client::SpeechServerDraft),
     SaveSpeechServer(client::SpeechServer),
     ClearSpeechServer(client::SpeechServer),
     SpeechServerSaved(client::SpeechServer, Result<(), String>),
     /// What speaks the replies: `character`, `server`, `qwen` or `computer`.
-    PickReplyWay(&'static str),
+    PickReplyWay(String),
     /// Which of this computer's voices.
     PickReplyVoice(String),
     /// Where the Qwen key is from: `china` or `international`.
-    PickQwenRegion(&'static str),
+    PickQwenRegion(String),
     PickQwenVoice(String),
     ReplyVoiceSaved(Result<(), String>),
     Done(Result<(), String>),
@@ -1566,7 +1566,7 @@ impl App {
             },
             Message::PickReplyWay(way) => return Task::perform(client::set_reply_way(way), Message::ReplyVoiceSaved),
             Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
-            Message::PickQwenRegion(region) => return Task::perform(client::set_qwen("region", region.to_owned()), Message::ReplyVoiceSaved),
+            Message::PickQwenRegion(region) => return Task::perform(client::set_qwen("region", region), Message::ReplyVoiceSaved),
             Message::PickQwenVoice(voice) => return Task::perform(client::set_qwen("voice", voice), Message::ReplyVoiceSaved),
             Message::ReplyVoiceSaved(result) => {
                 if let Err(error) = result {

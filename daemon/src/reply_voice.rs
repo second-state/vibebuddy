@@ -39,13 +39,16 @@ struct Saved {
     /// None until the user picks.
     #[serde(skip_serializing_if = "Option::is_none")]
     way: Option<Way>,
+    /// The way online picked last, kept while this computer is picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    online: Option<Way>,
     /// Which of this computer's voices; kept while another way is picked.
     voice: String,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { way: None, voice: local_voice::voices().next().unwrap_or_default().to_owned() }
+        Self { way: None, online: None, voice: local_voice::voices().next().unwrap_or_default().to_owned() }
     }
 }
 
@@ -54,6 +57,8 @@ impl Default for Saved {
 pub struct ReplyVoiceStatus {
     /// What is used now, whether the user picked it or not.
     pub way: Way,
+    /// The way online: the one used now, or the one to go back to from this computer.
+    pub online: Way,
     /// The one picked of this computer's `voices`.
     pub voice: String,
     pub voices: Vec<&'static str>,
@@ -87,8 +92,8 @@ impl ReplyVoice {
     }
 
     pub fn status(&self) -> ReplyVoiceStatus {
-        let voice = self.saved.lock().unwrap().voice.clone();
-        ReplyVoiceStatus { way: self.way(), voice, voices: local_voice::voices().collect(), model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
+        let Saved { online, voice, .. } = self.saved.lock().unwrap().clone();
+        ReplyVoiceStatus { way: self.way(), online: online.unwrap_or_else(|| self.unpicked()), voice, voices: local_voice::voices().collect(), model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
     }
 
     /// Changes when the choice does; the model has a channel of its own.
@@ -106,7 +111,8 @@ impl ReplyVoice {
             return Err(std::io::Error::other("no directory to keep the choice and the model in"));
         };
         let mut current = self.saved.lock().unwrap();
-        let next = Saved { way: way.or(current.way), voice: voice.unwrap_or_else(|| current.voice.clone()) };
+        let online = way.filter(|way| *way != Way::Computer).or(current.online);
+        let next = Saved { way: way.or(current.way), online, voice: voice.unwrap_or_else(|| current.voice.clone()) };
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -123,7 +129,12 @@ impl ReplyVoice {
 
     fn way(&self) -> Way {
         let picked = self.saved.lock().unwrap().way;
-        picked.unwrap_or_else(|| if self.keys.status().synthesis.set { Way::Server } else { Way::Character })
+        picked.unwrap_or_else(|| self.unpicked())
+    }
+
+    /// The way used until the user picks one.
+    fn unpicked(&self) -> Way {
+        if self.keys.status().synthesis.set { Way::Server } else { Way::Character }
     }
 
     /// What speaks now: another synthesizer, or None for this computer.
@@ -240,6 +251,7 @@ mod tests {
 
         let again = new();
         assert_eq!((again.status().way, again.status().voice.as_str()), (Way::Computer, "luchuan"), "it outlives the daemon");
+        assert_eq!(again.status().online, Way::Character, "the one to go back to");
         again.choose(Some(Way::Character), None).unwrap();
         assert_eq!((again.status().model, again.speaks("volc:mei")), (ModelStatus::default(), true));
         std::fs::write(dir.join(FILE), r#"{"way":"computer","voice":"gone"}"#).unwrap();

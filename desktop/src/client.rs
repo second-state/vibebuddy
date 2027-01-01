@@ -401,7 +401,7 @@ async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {
 }
 
 /// Picks what hears voice commands: `service`, `groq`, `server`, or `computer`, whose download this starts.
-pub async fn set_recognition(choice: &'static str) -> Result<(), String> {
+pub async fn set_recognition(choice: String) -> Result<(), String> {
     let request = reqwest::Client::new().put(format!("{BASE}/v1/recognition")).json(&serde_json::json!({"choice": choice}));
     let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
     let status = response.status();
@@ -413,7 +413,7 @@ pub async fn set_recognition(choice: &'static str) -> Result<(), String> {
 }
 
 /// Picks what speaks the replies: `character`, `server`, or `computer`, whose download this starts.
-pub async fn set_reply_way(way: &'static str) -> Result<(), String> {
+pub async fn set_reply_way(way: String) -> Result<(), String> {
     put_reply_voice(serde_json::json!({"way": way})).await
 }
 

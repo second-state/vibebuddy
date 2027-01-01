@@ -3161,7 +3161,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::OK);
         let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
         let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(answer, serde_json::json!({"way": "character", "voice": "linxi", "voices": ["suqing", "linxi", "luchuan"], "model": {"state": "off"}}));
+        assert_eq!(answer, serde_json::json!({"way": "character", "online": "character", "voice": "linxi", "voices": ["suqing", "linxi", "luchuan"], "model": {"state": "off"}}));
         assert_eq!(put(&state, serde_json::json!({"way": "computer", "voice": "mei"})).await.status(), StatusCode::BAD_REQUEST);
         assert_eq!(state.snapshot().await.reply_voice.way, reply_voice::Way::Character, "a refused change changes nothing");
         let _ = std::fs::remove_dir_all(dir);

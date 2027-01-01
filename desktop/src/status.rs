@@ -52,6 +52,8 @@ pub struct VibePlay {
 pub struct Recognition {
     /// `service` (VibeBuddy's), `groq`, `server` (the user's own) or `computer`.
     pub choice: String,
+    /// The one of them online used now, or to go back to from this computer.
+    pub online: String,
     pub model: VoiceModel,
 }
 
@@ -61,6 +63,8 @@ pub struct Recognition {
 pub struct ReplyVoice {
     /// `character`, `server` (the user's own) or `computer`.
     pub way: String,
+    /// The one of them online used now, or to go back to from this computer.
+    pub online: String,
     /// The one picked of this computer's `voices`.
     pub voice: String,
     pub voices: Vec<String>,
