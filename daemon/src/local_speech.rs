@@ -7,8 +7,9 @@
 //! sha256 before it is used. They are in memory only while it is picked.
 //!
 //! tinyasr recognizes in one language at a time. The Chinese model also writes the English words said inside a
-//! Chinese sentence, so only a command identified as English goes to the English model. Hot words (the Agents' names,
-//! words people say to them, and the names of the projects Agents worked in lately) make it prefer those spellings.
+//! Chinese sentence, so only a command identified as English, or one the Chinese model hears no Chinese in, goes to
+//! the English model. Hot words (the Agents' names, words people say to them, and the names of the projects Agents
+//! worked in lately) make it prefer those spellings.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -244,21 +245,40 @@ impl Recognizer for LocalRecognizer {
         let audio = audible(without_hum(resample(&samples, rate)));
         // Nothing said: the language identifier finds no speech.
         let Some((language, _)) = loaded.language.detect(&audio, &["zh", "en"]) else { return Ok(Transcript::default()) };
-        let models = if language == "en" { &loaded.english } else { &loaded.chinese };
         let projects: Vec<String> = (self.projects)().iter().filter_map(|root| project_name(root)).take(MAX_PROJECTS).collect();
         let hot_words: Vec<&str> = HOT_WORDS.into_iter().chain(projects.iter().map(String::as_str)).collect();
-        let mut transcription = tinyasr::Transcription::new(models, &language, tinyasr::DEFAULT_BEAM)?;
-        transcription.set_context_phrases(&hot_words, tinyasr::DEFAULT_CONTEXT_SCORE);
-        transcription.push(&audio);
-        transcription.finish();
-        let words: Vec<tinyasr::Word> = transcription.flatten().collect();
-        Ok(Transcript { text: text(&words), language: Some(language) })
+        if language != "en" {
+            let heard = hear(&loaded.chinese, &language, &audio, &hot_words)?;
+            if has_chinese(&heard) {
+                return Ok(Transcript { text: heard, language: Some(language) });
+            }
+            // Accented English, which the language identifier takes for Chinese: the English model hears it better.
+            let english = hear(&loaded.english, "en", &audio, &hot_words)?;
+            if english.is_empty() {
+                return Ok(Transcript { text: heard, language: Some(language) });
+            }
+            return Ok(Transcript { text: english, language: Some("en".to_owned()) });
+        }
+        Ok(Transcript { text: hear(&loaded.english, "en", &audio, &hot_words)?, language: Some(language) })
     }
 
     /// `not_ready` until the models are loaded, so the box says so before anyone speaks.
     fn refusal(&self) -> Option<&'static str> {
         self.loaded.lock().unwrap().is_none().then_some("not_ready")
     }
+}
+
+fn hear(models: &tinyasr::Models, language: &str, audio: &[f32], hot_words: &[&str]) -> Result<String, String> {
+    let mut transcription = tinyasr::Transcription::new(models, language, tinyasr::DEFAULT_BEAM)?;
+    transcription.set_context_phrases(hot_words, tinyasr::DEFAULT_CONTEXT_SCORE);
+    transcription.push(audio);
+    transcription.finish();
+    let words: Vec<tinyasr::Word> = transcription.flatten().collect();
+    Ok(text(&words))
+}
+
+fn has_chinese(text: &str) -> bool {
+    text.chars().any(|character| matches!(character, '\u{3400}'..='\u{9fff}'))
 }
 
 /// A project's name as people say it: the words of `vibe-buddy`, not its hyphen.
@@ -459,6 +479,16 @@ mod tests {
         assert_eq!(project_name(Path::new("/Users/me/vibe-buddy")).as_deref(), Some("vibe buddy"));
         assert_eq!(project_name(Path::new("/Users/me/a")), None);
         assert_eq!(project_name(Path::new("/")), None);
+    }
+
+    #[test]
+    fn only_a_transcript_without_chinese_is_heard_again_as_english() {
+        for text in ["让 Codex 来看", "Review 一下。"] {
+            assert!(has_chinese(text), "{text}");
+        }
+        for text in ["What is the wedger lack in Beijing today?", "No，wait。", ""] {
+            assert!(!has_chinese(text), "{text}");
+        }
     }
 
     #[test]
