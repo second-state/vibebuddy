@@ -550,6 +550,7 @@ fn speak(
     if !synthesizer.speaks(voice) {
         return;
     }
+    let spoken_in = synthesizer.spoken_in(voice);
     let started = Instant::now();
     let (mut seq, mut bytes, mut first_byte_ms) = (0, 0, None);
     let result = synthesizer.synthesize(text, voice, &mut |piece| {
@@ -575,9 +576,9 @@ fn speak(
     let mut end = audio_event(turn, reply, seq);
     end.extra.insert("end".to_owned(), true.into());
     match result {
-        Ok(()) => info!(turn, reply, voice, first_byte_ms, total_ms, bytes, "spoken reply synthesized"),
+        Ok(()) => info!(turn, reply, voice = spoken_in, first_byte_ms, total_ms, bytes, "spoken reply synthesized"),
         Err(error) => {
-            warn!(turn, reply, voice, %error, bytes, "speech synthesis failed; the reply stays text");
+            warn!(turn, reply, voice = spoken_in, %error, bytes, "speech synthesis failed; the reply stays text");
             end.extra.insert("error".to_owned(), "synthesis".into());
         }
     }

@@ -284,6 +284,10 @@ enum Message {
     /// What hears voice commands: this computer, or online.
     RecognizeOnComputer(bool),
     RecognitionPicked(Result<(), String>),
+    SpeechServerDraft(client::SpeechServer, client::SpeechServerDraft),
+    SaveSpeechServer(client::SpeechServer),
+    ClearSpeechServer(client::SpeechServer),
+    SpeechServerSaved(client::SpeechServer, Result<(), String>),
     /// This computer speaks the replies, or the Character's voice does.
     SpeakOnComputer(bool),
     /// Which of this computer's voices.
@@ -398,6 +402,8 @@ struct App {
     plan_watch: u32,
     /// The own keys being typed, by provider; cleared once the daemon has one, and never filled from the daemon.
     own_key_drafts: [String; 3],
+    /// The speech servers being typed, the same way.
+    speech_server_drafts: [client::SpeechServerDraft; 2],
     /// The outcome of the last action, shown at the bottom of the window.
     notice: Option<Result<String, String>>,
     /// The language picked in Settings, and, while it differs from the UI's, the offer to restart.
@@ -541,6 +547,7 @@ impl App {
             paying: None,
             plan_watch: 0,
             own_key_drafts: Default::default(),
+            speech_server_drafts: Default::default(),
             notice: None,
             language: UiLanguage::saved(),
             restart_offer: None,
@@ -1540,6 +1547,20 @@ impl App {
                     self.notice = Some(Err(tr("Couldn't change speech recognition: %@", &[&error])));
                 }
             }
+            Message::SpeechServerDraft(server, draft) => self.speech_server_drafts[server as usize] = draft,
+            Message::SaveSpeechServer(server) => {
+                let draft = self.speech_server_drafts[server as usize].clone();
+                if draft.complete(server) {
+                    return Task::perform(client::set_speech_server(server, Some(draft)), move |result| Message::SpeechServerSaved(server, result));
+                }
+            }
+            Message::ClearSpeechServer(server) => {
+                return Task::perform(client::set_speech_server(server, None), move |result| Message::SpeechServerSaved(server, result));
+            }
+            Message::SpeechServerSaved(server, result) => match result {
+                Ok(()) => self.speech_server_drafts[server as usize] = client::SpeechServerDraft::default(),
+                Err(error) => self.notice = Some(Err(tr("Couldn't save the server: %@", &[&error]))),
+            },
             Message::SpeakOnComputer(on) => return Task::perform(client::set_reply_voice_on(on), Message::ReplyVoiceSaved),
             Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
             Message::ReplyVoiceSaved(result) => {

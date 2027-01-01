@@ -379,13 +379,13 @@ fn sentences(text: &str) -> Vec<&str> {
 }
 
 /// Samples from -1 to 1 at any rate, as the MP3 the box plays: MPEG-2 Layer III, 24 kHz mono, 48 kbps.
-struct Mp3 {
+pub(crate) struct Mp3 {
     encoder: Encoder,
     buffer: Vec<u8>,
 }
 
 impl Mp3 {
-    fn new(rate: u32) -> Result<Self, String> {
+    pub(crate) fn new(rate: u32) -> Result<Self, String> {
         let build = || {
             Builder::new()
                 .ok_or(mp3lame_encoder::BuildError::NoMem)?
@@ -402,7 +402,7 @@ impl Mp3 {
         Ok(Self { encoder, buffer: Vec::new() })
     }
 
-    fn encode(&mut self, samples: &[f32]) -> Result<&[u8], String> {
+    pub(crate) fn encode(&mut self, samples: &[f32]) -> Result<&[u8], String> {
         self.buffer.clear();
         // LAME's own bound, and room for what resampling up from 8 kHz adds.
         self.buffer.reserve(mp3lame_encoder::max_required_buffer_size(samples.len() * 3));
@@ -410,7 +410,7 @@ impl Mp3 {
         Ok(&self.buffer)
     }
 
-    fn finish(&mut self) -> Result<&[u8], String> {
+    pub(crate) fn finish(&mut self) -> Result<&[u8], String> {
         self.buffer.clear();
         self.buffer.reserve(mp3lame_encoder::max_required_buffer_size(0));
         self.encoder.flush_to_vec::<FlushGap>(&mut self.buffer).map_err(|error| format!("encoding MP3: {error}"))?;

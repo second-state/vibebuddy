@@ -13,6 +13,7 @@ mod lan;
 mod noise_link;
 mod recognition;
 mod relay;
+mod reply_audio;
 mod resident;
 mod reply_voice;
 mod resident_claude;
@@ -2259,20 +2260,32 @@ async fn set_anthropic_key(state: AppState, key: Option<String>) -> axum::respon
 }
 
 /// Sets or clears the user's own keys (ADR-0023): `{"elevenlabs"?, "volc"?, "groq"?}`, each a key, or null
-/// or "" to clear it; one left out stays. Answers which are set, as in the status; a key is never sent back or logged.
+/// or "" to clear it, and their own speech servers (ADR-0029): `{"recognition"?, "synthesis"?}`, each
+/// `{"url", "model", "voice"?, "key"?}` or null. One left out stays. Answers what is set, as in the status; a key is
+/// never sent back or logged.
 async fn put_voice_keys(State(state): State<AppState>, Json(request): Json<serde_json::Map<String, serde_json::Value>>) -> axum::response::Response {
     use axum::response::IntoResponse;
     let refuse = |message: String| (StatusCode::BAD_REQUEST, Json(ApiResponse { accepted: false, message })).into_response();
-    let mut changes = Vec::new();
+    let (mut changes, mut endpoints) = (Vec::new(), Vec::new());
     for (name, value) in request {
-        let Some(provider) = voice_keys::Provider::keyed(&name) else { return refuse(format!("{name} is not a provider: elevenlabs, volc or groq")) };
+        if let Some(service) = voice_keys::Service::named(&name) {
+            let endpoint = serde_json::from_value::<Option<voice_keys::Endpoint>>(value)
+                .map_err(|_| "a server needs an address and a model".to_owned())
+                .and_then(|endpoint| endpoint.map(|endpoint| endpoint.checked(service)).transpose());
+            match endpoint {
+                Ok(endpoint) => endpoints.push((service, endpoint)),
+                Err(message) => return refuse(message),
+            }
+            continue;
+        }
+        let Some(provider) = voice_keys::Provider::keyed(&name) else { return refuse(format!("{name} is not a provider: elevenlabs, volc, groq, recognition or synthesis")) };
         match value {
             serde_json::Value::Null => changes.push((provider, None)),
             serde_json::Value::String(key) => changes.push((provider, Some(key))),
             _ => return refuse(format!("{name} must be a key, or null to clear it")),
         }
     }
-    if let Err(error) = state.voice_keys.set(&changes) {
+    if let Err(error) = state.voice_keys.change(&changes, &endpoints) {
         warn!(%error, "failed to save the own keys");
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse { accepted: false, message: error.to_string() })).into_response();
     }
@@ -3156,7 +3169,8 @@ mod tests {
         let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
         let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let set = serde_json::json!({"set": true, "refused": false});
-        assert_eq!(answer, serde_json::json!({"elevenlabs": set, "volc": set, "groq": set}));
+        let unset = serde_json::json!({"set": false, "refused": false});
+        assert_eq!(answer, serde_json::json!({"elevenlabs": set, "volc": set, "groq": set, "recognition": unset, "synthesis": unset}));
         let status = serde_json::to_string(&state.snapshot().await).unwrap();
         assert!(status.contains(r#""voice_keys":{"elevenlabs":{"set":true"#), "{status}");
         assert!(!status.contains("secret") && !String::from_utf8_lossy(&body).contains("secret"));
@@ -3167,6 +3181,19 @@ mod tests {
         assert_eq!((answer["elevenlabs"]["set"].as_bool(), answer["volc"]["set"].as_bool()), (Some(true), Some(false)));
         assert_eq!(put(serde_json::json!({"openai": "k"})).await.status(), StatusCode::BAD_REQUEST);
         assert_eq!(put(serde_json::json!({"volc": 1})).await.status(), StatusCode::BAD_REQUEST);
+
+        // A speech server of the user's own; a bad one changes nothing, the key beside it neither.
+        let server = serde_json::json!({"url": "http://127.0.0.1:8000/v1/", "model": "whisper-1", "key": "sk_secret"});
+        let response = put(serde_json::json!({"recognition": server})).await;
+        let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
+        let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(answer["recognition"], serde_json::json!({"set": true, "refused": false, "url": "http://127.0.0.1:8000/v1", "model": "whisper-1"}));
+        for bad in [serde_json::json!({"url": "nowhere", "model": "m"}), serde_json::json!({"model": "m"}), serde_json::json!("http://a/v1")] {
+            assert_eq!(put(serde_json::json!({"elevenlabs": null, "recognition": bad})).await.status(), StatusCode::BAD_REQUEST);
+        }
+        assert!(state.voice_keys.status().recognition.set && state.voice_keys.status().elevenlabs.set);
+        put(serde_json::json!({"recognition": null})).await;
+        assert!(!state.voice_keys.status().recognition.set);
         let _ = std::fs::remove_dir_all(dir);
     }
 

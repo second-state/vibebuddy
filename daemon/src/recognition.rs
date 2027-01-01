@@ -1,5 +1,5 @@
-//! Which speech recognition hears voice commands: online ([`crate::speech`]: the user's own Groq key, else our voice
-//! service), or on this computer ([`crate::local_speech`]). The user picks in the App; online unless they do. What
+//! Which speech recognition hears voice commands: online ([`crate::speech`]: the user's own server, else Groq with
+//! their key, else our voice service), or on this computer ([`crate::local_speech`]). The user picks in the App; online unless they do. What
 //! they pick is the only one used: a recording meant to stay on the computer never goes online because the models
 //! aren't ready.
 //!

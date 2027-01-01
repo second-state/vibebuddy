@@ -484,14 +484,24 @@
 "Clear" = "清除";
 "ElevenLabs refused your own key. Replies in its voices stay silent until you set another one." = "ElevenLabs 拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
 "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one." = "火山引擎拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
-"Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit." = "Groq 负责把语音指令识别成文字。填上你自己的 Groq 密钥（在 console.groq.com 申请）后，录音直接发给 Groq，费用记在你在那里的账户上。没有这个密钥时，语音指令要这台电脑登录才能用，用的是你的语音额度。";
+"Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it or a server of your own, voice commands need this computer signed in, and they use your voice credit." = "Groq 负责把语音指令识别成文字。填上你自己的 Groq 密钥（在 console.groq.com 申请）后，录音直接发给 Groq，费用记在你在那里的账户上。没有这个密钥，也没有设自己的识别服务时，语音指令要这台电脑登录才能用，用的是你的语音额度。";
 "Groq refused your own key. Voice commands stop until you set another one." = "Groq 拒绝了你自己的密钥。换一个密钥之前，语音指令用不了。";
-"Voice commands need your own Groq key, this computer signed in to VibeBuddy, or speech recognition on this computer. Set one of them up on the General page." = "语音指令需要你自己的 Groq 密钥、这台电脑登录 VibeBuddy，或者使用本机语音识别。请在通用页设置其中一种。";
+"Voice commands need your own Groq key or speech recognition server, this computer signed in to VibeBuddy, or speech recognition on this computer. Set one of them up on the General page." = "语音指令需要你自己的 Groq 密钥或语音识别服务、这台电脑登录 VibeBuddy，或者使用本机语音识别。请在通用页设置其中一种。";
 "Couldn't save your own key: %@" = "保存自己的密钥失败：%@";
+"Or use a speech recognition server of your own: any service that works like OpenAI's, or one on this computer. While it is set, your recordings go only there, and a Groq key isn't used." = "也可以用自己的语音识别服务：任何兼容 OpenAI 接口的服务，或者这台电脑上运行的服务。设好后，录音只发到那里，不再用 Groq 密钥。";
+"Your own speech recognition" = "自己的语音识别服务";
+"This server refused the key. Voice commands fail until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，语音指令用不了：请清除后重新设置。";
+"Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice, unless this computer speaks the replies. The character's announcements don't change." = "口头回复用的是角色的声音。想换一个，就设一个兼容 OpenAI 接口的语音合成服务，再填它的一个声音。设好后，每条回复只发到那里，用这个声音说出来；打开“用本机声音念回复”时除外。角色的播报不变。";
+"Your own voice for replies" = "自选回复声音";
+"This server refused the key. Replies stay silent until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，回复不会出声：请清除后重新设置。";
+"Address, ending in /v1" = "地址，以 /v1 结尾";
+"Key, if it needs one" = "密钥，不需要就留空";
+"Couldn't save the server: %@" = "保存服务失败：%@";
+"Model" = "模型";
 
 /* Speech recognition: online or on this computer */
 "Speech recognition" = "语音识别";
-"What turns your voice commands into text. Online, that is Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English." = "把语音指令识别成文字的方式。在线识别用你自己的 Groq 密钥，没有密钥时用 VibeBuddy 的语音服务。本机识别不用密钥，也不用登录，录音只留在这台电脑上；第一次使用要下载约 77 MB，能识别中文和英文。";
+"What turns your voice commands into text. Online, that is a server of your own if you set one, then Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English." = "把语音指令识别成文字的方式。在线识别先用你自己设的识别服务，没有设时用你自己的 Groq 密钥，都没有时用 VibeBuddy 的语音服务。本机识别不用密钥，也不用登录，录音只留在这台电脑上；第一次使用要下载约 77 MB，能识别中文和英文。";
 "Online" = "在线识别";
 "On this computer" = "本机识别";
 "Downloading… %@" = "正在下载… %@";
@@ -612,7 +622,7 @@
 "Voice commands" = "语音指令";
 "Beta" = "体验版";
 "On while the daemon runs with VIBEBUDDY_RESIDENT_SESSION=1." = "daemon 带着 VIBEBUDDY_RESIDENT_SESSION=1 运行时一直开启。";
-"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, or to Groq with your own key, or stays on this computer: pick which on the General page." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务，填了自己的 Groq 密钥时发到 Groq；也可以只留在这台电脑上，在通用页选择。";
+"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, to Groq with your own key, or to a speech recognition server you set, or stays on this computer: pick which on the General page." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务；填了自己的 Groq 密钥时发到 Groq，设了自己的语音识别服务时发到那里；也可以只留在这台电脑上，在通用页选择。";
 "Your drawings · voice: %@" = "你的画 · 声音：%@";
 "Production" = "正式";
 "Staging" = "测试";

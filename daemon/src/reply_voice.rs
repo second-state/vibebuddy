@@ -1,6 +1,6 @@
 //! Which voice speaks the replies: the Character's ([`crate::synthesis`]), or one made on this computer
 //! ([`crate::local_voice`]). The user picks in the App; the Character's unless they do. What they pick is the only one
-//! used: a reply meant to stay on the computer never goes online because the model isn't ready, it stays text.
+//! used, also over a speech server of their own ([`crate::voice_keys::Endpoint`]): a reply meant to stay on the computer never goes online because the model isn't ready, it stays text.
 //!
 //! Kept in `reply-voice.json` in the config directory, a file of its own because `PUT /v1/config` replaces the whole
 //! config, and an App that doesn't know the choice would undo it.
@@ -119,6 +119,10 @@ impl Synthesizer for ReplyVoice {
             None => self.character.speaks(voice),
         }
     }
+
+    fn spoken_in(&self, voice: &str) -> String {
+        self.picked().map_or_else(|| self.character.spoken_in(voice), |picked| format!("local:{picked}"))
+    }
 }
 
 fn load(path: &Path) -> Saved {
@@ -171,6 +175,7 @@ mod tests {
         assert!(!replies.speaks("volc:mei") && spoken(&replies).is_err());
         crate::local_voice::tests::make_ready(replies.local.as_ref().unwrap());
         assert!(replies.speaks("volc:other"), "for any Character");
+        assert_eq!(replies.spoken_in("volc:mei"), "local:luchuan");
         assert!(spoken(&replies).unwrap().starts_with(&[0xff, 0xf3]), "the box's MP3");
 
         let again = new();
