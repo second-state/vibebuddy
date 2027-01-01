@@ -595,7 +595,7 @@ impl crate::App {
         let detail = if forced {
             tr("On while the daemon runs with VIBEBUDDY_RESIDENT_SESSION=1.", &[])
         } else {
-            tr("Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, to Groq with your own key, or to a speech recognition server you set.", &[])
+            tr("Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, to Groq with your own key, or to a speech recognition server you set, or stays on this computer: pick which on the General page.", &[])
         };
         let toggle = (self.resident_info.is_some() && !forced).then_some(Message::VoiceCommands(!on));
         rows([row![

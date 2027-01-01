@@ -1,0 +1,22 @@
+[package]
+name = "tinyasr"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "tinyasr is a lightweight speech recognition library and collection of quantized INT4 models bringing competitive, multilingual ASR accuracy at a tiny download size (~30–38 MiB per model) for 75 languages to every device — mobile, desktop, and browser (WebAssembly)."
+keywords = ["speech-to-text", "asr", "speech-recognition", "transcription", "audio"]
+repository = "https://github.com/dkaraush/tinyasr"
+readme = "README.md"
+
+[lib]
+
+[features]
+default = ["std"]
+std = []
+# Kept so that the sources' cfgs are known; its files are not vendored.
+c-api = []
+
+[dependencies]
+
+[lints.rust]
+warnings = "allow"

@@ -465,6 +465,8 @@ pub struct Status {
     pub account: crate::account::AccountStatus,
     /// Which of the user's own keys for spoken replies are set, and refused (ADR-0023); never a key.
     pub voice_keys: crate::voice_keys::VoiceKeysStatus,
+    /// What hears voice commands, and how far its models are when that is this computer.
+    pub recognition: crate::recognition::RecognitionStatus,
     /// Whether this computer speaks the replies instead of the Character's voice, in which voice, and how far its model is.
     pub reply_voice: crate::reply_voice::ReplyVoiceStatus,
     /// The Character being made, or the last one made, since the daemon started (ADR-0023).

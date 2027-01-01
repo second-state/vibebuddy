@@ -1,9 +1,11 @@
 //! Speech recognition for voice commands (ADR-0017): a recorded turn, as a WAV file, in; its text out.
 //!
-//! In the order they are picked (ADR-0024, ADR-0029):
+//! There are three ways online ([`Way`]; ADR-0024, ADR-0029), besides this computer's own ([`crate::local_speech`]).
+//! The user picks one in the App ([`crate::recognition`]), and a recording goes only there. Until they pick, it is the
+//! first of these that is set up:
 //!
 //! 1. The user's own OpenAI-compatible server, set in the App with its address and model, and a key if it takes one
-//!    ([`crate::voice_keys::Endpoint`]). While one is set, a recording goes nowhere else, even when the server fails.
+//!    ([`crate::voice_keys::Endpoint`]). A recording goes nowhere else, even when the server fails.
 //! 2. The user's own Groq key, set in the App with their other own keys ([`crate::voice_keys`]). It is read at each
 //!    turn, so a key set or cleared takes effect at once. The daemon calls Groq with it directly.
 //! 3. When the computer is signed in: our voice service in `vibebuddy-cloud`, `POST {base}/v1/voice/transcribe` with
@@ -198,8 +200,18 @@ impl OpenAi<'_> {
     }
 }
 
-/// Speech recognition, in this order: the user's own server (ADR-0029); else their own Groq key (ADR-0024); else, when signed in, our voice service;
-/// else nothing, and the box is told `own_key`.
+/// The ways to recognize speech online.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Our voice service, when signed in.
+    Service,
+    /// Groq, with the user's own key.
+    Groq,
+    /// The user's own server.
+    Server,
+}
+
+/// Speech recognition online, by any of its ways. As a [`Recognizer`] it uses the one that is set up.
 pub struct Recognition {
     keys: Arc<VoiceKeys>,
     groq_url: String,
@@ -208,6 +220,16 @@ pub struct Recognition {
 }
 
 impl Recognition {
+    /// The way used until the user picks one.
+    pub fn unpicked(&self) -> Way {
+        let set = self.keys.status();
+        match (set.recognition.set, set.groq.set) {
+            (true, _) => Way::Server,
+            (false, true) => Way::Groq,
+            (false, false) => Way::Service,
+        }
+    }
+
     /// The service when it can be asked: there is one, and the account is signed in.
     fn service_token(&self) -> Option<(&VoiceService, String)> {
         let service = self.service.as_ref()?;
@@ -226,18 +248,31 @@ impl Recognition {
         }
         Ok(server.parse(status, &body)?)
     }
-}
 
-impl Recognizer for Recognition {
-    fn recognize(&self, wav: &[u8]) -> Result<Transcript, RecognitionError> {
-        if let Some(endpoint) = self.keys.endpoint(Service::Recognition) {
-            return self.own_server(&endpoint, wav);
+    /// Recognizes by `way` and no other, whatever else is set up.
+    pub fn recognize_by(&self, way: Way, wav: &[u8]) -> Result<Transcript, RecognitionError> {
+        match way {
+            Way::Server => self.own_server(&self.keys.endpoint(Service::Recognition).ok_or_else(|| named("own_key"))?, wav),
+            Way::Groq => self.groq(&self.keys.key(Provider::Groq).ok_or_else(|| named("own_key"))?, wav),
+            Way::Service => {
+                let (service, token) = self.service_token().ok_or_else(|| named("own_key"))?;
+                service.recognize(wav, &token)
+            }
         }
-        let Some(key) = self.keys.key(Provider::Groq) else {
-            let (service, token) = self.service_token().ok_or_else(|| named("own_key"))?;
-            return service.recognize(wav, &token);
+    }
+
+    /// Why `way` can't be asked now: it isn't set up, or Groq refused the key.
+    pub fn refusal_by(&self, way: Way) -> Option<&'static str> {
+        let usable = match way {
+            Way::Server => self.keys.endpoint(Service::Recognition).is_some(),
+            Way::Groq => self.keys.status().groq == KeyStatus { set: true, refused: false },
+            Way::Service => self.service_token().is_some(),
         };
-        let groq = OpenAi { name: "Groq", url: format!("{}/audio/transcriptions", self.groq_url), model: GROQ_MODEL, key: Some(&key) };
+        (!usable).then_some("own_key")
+    }
+
+    fn groq(&self, key: &str, wav: &[u8]) -> Result<Transcript, RecognitionError> {
+        let groq = OpenAi { name: "Groq", url: format!("{}/audio/transcriptions", self.groq_url), model: GROQ_MODEL, key: Some(key) };
         let (status, body) = groq.send(wav)?;
         // A refused key stays refused until the user sets another; the box is told to set one.
         let refused = matches!(status, 401 | 403);
@@ -248,17 +283,15 @@ impl Recognizer for Recognition {
         }
         Ok(groq.parse(status, &body)?)
     }
+}
+
+impl Recognizer for Recognition {
+    fn recognize(&self, wav: &[u8]) -> Result<Transcript, RecognitionError> {
+        self.recognize_by(self.unpicked(), wav)
+    }
 
     fn refusal(&self) -> Option<&'static str> {
-        if self.keys.endpoint(Service::Recognition).is_some() {
-            return None;
-        }
-        match self.keys.status().groq {
-            KeyStatus { set: true, refused: false } => None,
-            KeyStatus { set: true, refused: true } => Some("own_key"),
-            _ if self.service_token().is_some() => None,
-            _ => Some("own_key"),
-        }
+        self.refusal_by(self.unpicked())
     }
 }
 
@@ -296,8 +329,8 @@ fn send_to(request: HttpRequest, host: &str) -> Result<(u16, String), String> {
     Ok((status, body))
 }
 
-/// The recognizer: the user's own server or Groq key in `keys`, else our voice service at the account's base, with its session.
-pub fn new(session: Arc<Account>, keys: Arc<VoiceKeys>) -> Arc<dyn Recognizer> {
+/// The ways online: the user's own server and Groq key in `keys`, and our voice service at the account's base, with its session.
+pub fn new(session: Arc<Account>, keys: Arc<VoiceKeys>) -> Arc<Recognition> {
     let service = session.base().map(|base_url| VoiceService { base_url, session });
     match &service {
         Some(service) => info!(base_url = %service.base_url, "speech recognition: your own server or Groq key, else the voice service"),

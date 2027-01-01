@@ -2,7 +2,7 @@
 members = ["daemon", "desktop", "firmware-rs/core", "hook", "manifest", "protocol"]
 # The device firmware builds separately with the Xtensa toolchain; see firmware-rs/device. The VibePlay app is its
 # own workspace, for wasm32; the daemon's tests use its core.
-exclude = ["firmware-rs/device", "firmware-rs/vendor/nanomp3-core", "vibeplay-app"]
+exclude = ["firmware-rs/device", "firmware-rs/vendor/nanomp3-core", "daemon/vendor/tinyasr", "vibeplay-app"]
 resolver = "3"
 
 [workspace.package]
@@ -33,6 +33,7 @@ iced_tiny_skia = { path = "desktop/vendor/iced_tiny_skia" }
 
 # Speech on the CPU is far too slow without optimization, also in a debug daemon.
 [profile.dev.package]
+tinyasr.opt-level = 3
 chibi-core.opt-level = 3
 chibi-tts.opt-level = 3
 zh_frontend.opt-level = 3

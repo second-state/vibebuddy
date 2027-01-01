@@ -76,6 +76,7 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
  "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
    "recognition":{"set":false,"refused":false},
    "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}},
+ "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
  "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},

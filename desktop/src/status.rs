@@ -23,6 +23,8 @@ pub struct Status {
     pub account: Account,
     /// Which of the user's own keys for spoken replies are set (ADR-0023); absent from older daemons.
     pub voice_keys: Option<VoiceKeys>,
+    /// What hears voice commands; absent from older daemons, which can only do it online.
+    pub recognition: Option<Recognition>,
     /// Whether this computer speaks the replies; absent from older daemons, which can't.
     pub reply_voice: Option<ReplyVoice>,
     /// The Character being made, or the last one made since the daemon started (ADR-0023); absent when there is none,
@@ -42,6 +44,21 @@ pub struct VibePlay {
     pub paired: bool,
     pub connected: bool,
     pub address: Option<String>,
+}
+
+/// What hears voice commands: online, or a model on this computer.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Recognition {
+    /// `online` or `computer`.
+    pub choice: String,
+    pub model: VoiceModel,
+}
+
+impl Recognition {
+    pub fn on_computer(&self) -> bool {
+        self.choice == "computer"
+    }
 }
 
 /// What speaks the replies: a voice on this computer when `on`, else the Character's.
@@ -736,6 +753,10 @@ mod tests {
     fn own_keys_read_as_absent_from_an_older_daemon() {
         let status: Status = serde_json::from_str(LIVE).expect("status");
         assert_eq!(status.voice_keys, None);
+        assert_eq!(status.recognition, None, "an older daemon can only do it online");
+        let recognition: Recognition = serde_json::from_str(r#"{"choice":"computer","model":{"state":"preparing","percent":42}}"#).expect("recognition");
+        assert!(recognition.on_computer());
+        assert_eq!(recognition.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         assert_eq!(status.reply_voice, None, "an older daemon has only the Character's voice");
         let reply: ReplyVoice = serde_json::from_str(r#"{"on":true,"voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#).expect("reply voice");
         assert!(reply.on && reply.voice == "linxi" && reply.voices.len() == 2);

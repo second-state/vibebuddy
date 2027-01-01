@@ -94,6 +94,17 @@ struct KorekoreAccountCard: View {
                     }
                 }
             }
+            // A daemon older than the choice can only do it online.
+            if let recognition = model.status?.recognition {
+                Text("Speech recognition").font(.rounded(15)).padding(.leading, 4)
+                KRows {
+                    row {
+                        KNote(String(localized: "What turns your voice commands into text. Online, that is a server of your own if you set one, then Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English."))
+                    }
+                    KDivider()
+                    recognitionChoice(recognition)
+                }
+            }
             // A daemon older than the choice has only the Character's voice.
             if let reply = model.status?.replyVoice {
                 Text("Voice for spoken replies").font(.rounded(15)).padding(.leading, 4)
@@ -107,6 +118,48 @@ struct KorekoreAccountCard: View {
         // Back from Stripe's pages in the browser: read the plan and the voice credit again.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if account?.signedIn == true { Task { try? await model.client.refreshAccount() } }
+        }
+    }
+
+    /// Online, or this computer with how far its model is.
+    private func recognitionChoice(_ recognition: RecognitionStatus) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button(String(localized: "Online")) { recognize(onComputer: false) }.kButton(recognition.onComputer ? .paper : .sun)
+                Button(String(localized: "On this computer")) { recognize(onComputer: true) }.kButton(recognition.onComputer ? .sun : .paper)
+                Spacer()
+                if recognition.onComputer {
+                    if recognition.model.state == "ready" {
+                        KTag(String(localized: "Ready"), color: Theme.Colors.doneText)
+                    } else if recognition.model.state == "preparing" {
+                        if let percent = recognition.model.percent {
+                            KTag(String(localized: "Downloading… \("\(percent)%")"), color: Theme.Colors.waitText)
+                        } else {
+                            KTag(String(localized: "Getting ready…"), color: Theme.Colors.waitText)
+                        }
+                    }
+                }
+            }
+            if recognition.onComputer, recognition.model.state == "failed" {
+                HStack(spacing: 10) {
+                    // Not a tag: its capitals make an address hard to read.
+                    Text(verbatim: String(localized: "Speech recognition isn't ready: \(recognition.model.problem ?? "—")"))
+                        .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(String(localized: "Try again")) { recognize(onComputer: true) }.kButton()
+                }
+            }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+    }
+
+    private func recognize(onComputer: Bool) {
+        Task {
+            do { try await model.client.setRecognition(onComputer: onComputer) } catch {
+                model.lastError = String(localized: "Couldn't change speech recognition: \(error.localizedDescription)")
+            }
         }
     }
 
