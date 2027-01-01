@@ -129,6 +129,8 @@ struct KorekoreAccountCard: View {
                             Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
                         }
                     }
+                    // Before the title, which fills the row, or the names are cut short.
+                    .layoutPriority(1)
                 }
                 if reply.model.state == "failed" {
                     KDivider()
