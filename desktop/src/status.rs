@@ -91,6 +91,8 @@ pub struct VoiceKeys {
     /// Speech servers of the user's own (ADR-0029); None from a daemon before them.
     pub recognition: Option<SpeechServer>,
     pub synthesis: Option<SpeechServer>,
+    /// None from a daemon before it (ADR-0032).
+    pub qwen: Option<Qwen>,
 }
 
 impl VoiceKeys {
@@ -118,6 +120,19 @@ impl SpeechServer {
     pub fn summary(&self) -> String {
         [&self.model, &self.voice, &self.url].into_iter().flatten().map(String::as_str).collect::<Vec<_>>().join(" · ")
     }
+}
+
+/// The user's own Qwen key, without the key, and the voice it speaks in.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Qwen {
+    #[serde(flatten)]
+    pub key: VoiceKey,
+    /// Where the key is from: `china` or `international`.
+    pub region: String,
+    /// The one picked of its `voices`.
+    pub voice: String,
+    pub voices: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -759,7 +774,10 @@ mod tests {
         assert!(reply.way == "computer" && reply.voice == "linxi" && reply.voices.len() == 2);
         assert_eq!(reply.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         let keys: VoiceKeys = serde_json::from_str(r#"{"elevenlabs": {"set": true, "refused": true}, "volc": {"set": false, "refused": false}}"#).expect("keys");
-        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), recognition: None, synthesis: None });
+        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), recognition: None, synthesis: None, qwen: None });
+        let keys: VoiceKeys = serde_json::from_str(r#"{"qwen": {"set": true, "refused": true, "region": "international", "voice": "a", "voices": ["a", "b"]}}"#).expect("keys");
+        let qwen = Qwen { key: VoiceKey { set: true, refused: true }, region: "international".to_owned(), voice: "a".to_owned(), voices: vec!["a".to_owned(), "b".to_owned()] };
+        assert_eq!(keys.qwen, Some(qwen));
     }
 
     #[test]

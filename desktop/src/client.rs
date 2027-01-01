@@ -309,11 +309,12 @@ pub async fn set_anthropic_key(key: Option<String>) -> Result<ResidentInfo, Stri
 pub const GROQ_URL: &str = "https://api.groq.com/openai/v1";
 pub const GROQ_MODEL: &str = "whisper-large-v3-turbo";
 
-/// A provider of spoken replies the user can give their own key for (ADR-0023).
+/// A provider of spoken replies the user can give their own key for (ADR-0023, ADR-0032).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyProvider {
     ElevenLabs,
     Volc,
+    Qwen,
 }
 
 impl KeyProvider {
@@ -322,6 +323,7 @@ impl KeyProvider {
         match self {
             Self::ElevenLabs => "elevenlabs",
             Self::Volc => "volc",
+            Self::Qwen => "qwen",
         }
     }
 }
@@ -385,7 +387,13 @@ pub async fn set_speech_server(server: SpeechServer, draft: Option<SpeechServerD
 /// Sets the user's own key for a provider (None clears it). The daemon never sends it back; the
 /// status says it is set.
 pub async fn set_voice_key(provider: KeyProvider, key: Option<String>) -> Result<(), String> {
-    put_voice_keys(serde_json::json!({provider.as_str(): key})).await
+    let value = if provider == KeyProvider::Qwen { serde_json::json!({"key": key}) } else { serde_json::json!(key) };
+    put_voice_keys(serde_json::json!({provider.as_str(): value})).await
+}
+
+/// Changes where the user's own Qwen key is from (`region`), or which of Qwen's voices speaks (`voice`).
+pub async fn set_qwen(field: &'static str, value: String) -> Result<(), String> {
+    put_voice_keys(serde_json::json!({"qwen": {field: value}})).await
 }
 
 async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {

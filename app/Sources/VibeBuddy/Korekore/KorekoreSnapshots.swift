@@ -24,7 +24,8 @@ enum KorekoreSnapshots {
        "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
      "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},
        "recognition":{"set":false,"refused":false},
-       "synthesis":{"set":true,"refused":false,"model":"kokoro","voice":"af_sky"}},
+       "synthesis":{"set":true,"refused":false,"model":"kokoro","voice":"af_sky"},
+       "qwen":{"set":true,"refused":false,"region":"china","voice":"longanhuan_v3.1","voices":["longanhuan_v3.1","longanlingxin_v3.1","longanfengyue_v3.1","xunanchuan_v3.1","loongbella_v3.1"]}},
      "recognition":{"choice":"computer","online":"service","model":{"state":"preparing","percent":42}},
      "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
      "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
@@ -144,7 +145,7 @@ enum KorekoreSnapshots {
         // The account's and the voice settings, for each way to recognize speech and to speak replies.
         let voices: [(String, String, String, String)] = [
             ("character", "service", "character", "off"),
-            ("server", "server", "server", "off"), ("computer", "computer", "computer", "preparing"), ("failed", "computer", "computer", "failed"),
+            ("server", "server", "server", "off"), ("qwen", "service", "qwen", "off"), ("computer", "computer", "computer", "preparing"), ("failed", "computer", "computer", "failed"),
         ]
         for (name, choice, way, state) in voices {
             var status = status

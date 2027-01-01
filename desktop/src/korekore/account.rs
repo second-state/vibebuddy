@@ -126,7 +126,7 @@ impl crate::App {
             (account.available || picked == "service").then(|| ("service", "VibeBuddy".to_owned())),
             Some(("server", tr("Your own server", &[]))),
         ];
-        items.push(line(services_row(services.into_iter().flatten(), picked, Message::PickRecognition)));
+        items.push(line(choices_row(tr("Service", &[]), services.into_iter().flatten(), picked, Message::PickRecognition)));
         items.push(divider());
         match picked {
             "service" if account.signed_in => items.push(line(note(tr("Uses your voice credit.", &[])))),
@@ -150,26 +150,41 @@ impl crate::App {
         if reply.way == "computer" {
             items.push(line(note(tr("No key, and the text of your replies stays here. Downloads about 7 MB once.", &[]))));
             items.push(divider());
-            let mut voices = row![text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
-            for voice in &reply.voices {
-                let fill = if *voice == reply.voice { Fill::Sun } else { Fill::Paper };
-                voices = voices.push(pill(reply_voice_name(voice), fill, Some(Message::PickReplyVoice(voice.clone()))));
-            }
-            items.push(line(voices));
+            items.push(line(voices_row(&reply.voices, &reply.voice, Message::PickReplyVoice)));
             if reply.model.state == "failed" {
                 items.push(divider());
                 items.push(line(failed_row(tr("The voice isn't ready, so replies stay text: %@", &[&reply.model.problem.as_deref().unwrap_or("—")]), Message::PickReplyWay("computer".to_owned()))));
             }
             return rows(items).into();
         }
-        let services = [("character", tr("The character's voice", &[])), ("server", tr("Your own server", &[]))];
-        items.push(line(services_row(services, &reply.way, Message::PickReplyWay)));
+        let services = [("character", tr("The character's voice", &[])), ("qwen", tr("Qwen", &[])), ("server", tr("Your own server", &[]))];
+        items.push(line(choices_row(tr("Service", &[]), services, &reply.way, Message::PickReplyWay)));
         match reply.way.as_str() {
             "character" => {
                 items.extend(self.kk_character_keys(keys));
                 if !keys.elevenlabs.set && !keys.volc.set {
                     items.push(divider());
                     items.push(line(warning(tr("No key yet, so replies stay text.", &[]))));
+                }
+            }
+            "qwen" => {
+                if let Some(qwen) = &keys.qwen {
+                    let refused = tr("Alibaba Cloud refused this key. Check it, and where it is from.", &[]);
+                    items.extend([divider(), self.kk_own_key(client::KeyProvider::Qwen, tr("Alibaba Cloud Model Studio key", &[]), &qwen.key, refused)]);
+                    if !qwen.key.set {
+                        items.extend([divider(), line(warning(tr("No key yet, so replies stay text.", &[])))]);
+                    }
+                    let regions = [("china", tr("China (Beijing)", &[])), ("international", tr("International (Singapore)", &[]))];
+                    items.extend([divider(), line(choices_row(tr("The key is from", &[]), regions, &qwen.region, Message::PickQwenRegion))]);
+                    // A menu: a row of five is wider than the card.
+                    let title = text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+                    let named: Vec<_> = qwen.voices.iter().map(|voice| (reply_voice_name(voice), voice.clone())).collect();
+                    let names = named.iter().map(|(name, _)| name.clone()).collect();
+                    let pick = move |picked: String| {
+                        let voice = named.iter().find(|(name, _)| *name == picked).map(|(_, voice)| voice.clone());
+                        Message::PickQwenVoice(voice.unwrap_or(picked))
+                    };
+                    items.extend([divider(), line(row![title, picker(names, Some(reply_voice_name(&qwen.voice)), pick)].spacing(8).align_y(Alignment::Center))]);
                 }
             }
             "server" => {
@@ -579,10 +594,10 @@ fn place_row(on_computer: bool, online: &str, model: &status::VoiceModel, pick: 
     .into()
 }
 
-/// The services online, each as the daemon and the user name it, with the picked one filled.
-fn services_row(services: impl IntoIterator<Item = (&'static str, String)>, picked: &str, pick: fn(String) -> Message) -> Element<'static, Message> {
-    let title = text(tr("Service", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill);
-    let pills = services.into_iter().map(|(way, label)| pill(label, if way == picked { Fill::Sun } else { Fill::Paper }, Some(pick(way.to_owned()))).into());
+/// A few things to pick one of, such as the services online, each as the daemon and the user name it, with the picked one filled.
+fn choices_row<Id: AsRef<str> + Into<String>>(title: String, choices: impl IntoIterator<Item = (Id, String)>, picked: &str, pick: fn(String) -> Message) -> Element<'static, Message> {
+    let title = text(title).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+    let pills = choices.into_iter().map(|(id, label)| pill(label, if id.as_ref() == picked { Fill::Sun } else { Fill::Paper }, Some(pick(id.into()))).into());
     row![title].extend(pills).spacing(8).align_y(Alignment::Center).into()
 }
 
@@ -595,12 +610,21 @@ fn failed_row(message: String, again: Message) -> Element<'static, Message> {
     row![warning(message), pill(tr("Try again", &[]), Fill::Paper, Some(again))].spacing(10).align_y(Alignment::Center).into()
 }
 
-/// One of this computer's voices, as the user reads it; one newer than this App by its id.
+fn voices_row(voices: &[String], picked: &str, pick: fn(String) -> Message) -> Element<'static, Message> {
+    choices_row(tr("Voice", &[]), voices.iter().map(|voice| (voice.clone(), reply_voice_name(voice))), picked, pick)
+}
+
+/// A voice of this computer or of Qwen's, as the user reads it; one newer than this App by its id.
 fn reply_voice_name(voice: &str) -> String {
     match voice {
         "suqing" => tr("Suqing (female)", &[]),
         "linxi" => tr("Linxi (female)", &[]),
         "luchuan" => tr("Luchuan (male)", &[]),
+        "longanhuan_v3.1" => tr("Anhuan (female)", &[]),
+        "longanlingxin_v3.1" => tr("Lingxin (female)", &[]),
+        "longanfengyue_v3.1" => tr("Fengyue (female)", &[]),
+        "xunanchuan_v3.1" => tr("Nanchuan (male)", &[]),
+        "loongbella_v3.1" => tr("Bella (female)", &[]),
         other => other.to_owned(),
     }
 }

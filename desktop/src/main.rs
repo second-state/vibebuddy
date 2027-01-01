@@ -288,10 +288,13 @@ enum Message {
     SaveSpeechServer(client::SpeechServer),
     ClearSpeechServer(client::SpeechServer),
     SpeechServerSaved(client::SpeechServer, Result<(), String>),
-    /// What speaks the replies: `character`, `server` or `computer`.
+    /// What speaks the replies: `character`, `server`, `qwen` or `computer`.
     PickReplyWay(String),
     /// Which of this computer's voices.
     PickReplyVoice(String),
+    /// Where the Qwen key is from: `china` or `international`.
+    PickQwenRegion(String),
+    PickQwenVoice(String),
     ReplyVoiceSaved(Result<(), String>),
     Done(Result<(), String>),
     Quit,
@@ -401,7 +404,7 @@ struct App {
     /// Bumped by each new watch for the Paid plan, so an older one stops.
     plan_watch: u32,
     /// The own keys being typed, by provider; cleared once the daemon has one, and never filled from the daemon.
-    own_key_drafts: [String; 2],
+    own_key_drafts: [String; 3],
     /// The speech servers being typed, the same way.
     speech_server_drafts: [client::SpeechServerDraft; 2],
     /// The outcome of the last action, shown at the bottom of the window.
@@ -1563,6 +1566,8 @@ impl App {
             },
             Message::PickReplyWay(way) => return Task::perform(client::set_reply_way(way), Message::ReplyVoiceSaved),
             Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
+            Message::PickQwenRegion(region) => return Task::perform(client::set_qwen("region", region), Message::ReplyVoiceSaved),
+            Message::PickQwenVoice(voice) => return Task::perform(client::set_qwen("voice", voice), Message::ReplyVoiceSaved),
             Message::ReplyVoiceSaved(result) => {
                 if let Err(error) = result {
                     self.notice = Some(Err(tr("Couldn't change the voice for replies: %@", &[&error])));

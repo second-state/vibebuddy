@@ -79,7 +79,7 @@ struct KorekoreAccountCard: View {
                 }
             } else {
                 // Our service is left out of a build without it, unless it is what is used.
-                servicesRow((account?.available == true || recognition.choice == "service" ? [("service", "VibeBuddy")] : [])
+                choicesRow(String(localized: "Service"), (account?.available == true || recognition.choice == "service" ? [("service", "VibeBuddy")] : [])
                     + [("server", String(localized: "Your own server"))], picked: recognition.choice, pick: recognize)
                 KDivider()
                 recognitionService(recognition.choice, keys)
@@ -115,23 +115,15 @@ struct KorekoreAccountCard: View {
             if reply.way == "computer" {
                 row { KNote(String(localized: "No key, and the text of your replies stays here. Downloads about 7 MB once.")) }
                 KDivider()
-                row {
-                    Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
-                    HStack(spacing: 8) {
-                        ForEach(reply.voices, id: \.self) { voice in
-                            Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
-                        }
-                    }
-                    // Before the title, which fills the row, or the names are cut short.
-                    .layoutPriority(1)
-                }
+                voicesRow(reply.voices, picked: reply.voice) { setReplyVoice(voice: $0) }
                 if reply.model.state == "failed" {
                     KDivider()
                     failedRow(String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")")) { setReplyVoice(way: "computer") }
                 }
             } else {
-                servicesRow([("character", String(localized: "The character's voice")), ("server", String(localized: "Your own server"))],
-                            picked: reply.way) { setReplyVoice(way: $0) }
+                choicesRow(String(localized: "Service"),
+                           [("character", String(localized: "The character's voice")), ("qwen", String(localized: "Qwen")), ("server", String(localized: "Your own server"))],
+                           picked: reply.way) { setReplyVoice(way: $0) }
                 replyService(reply.way, keys)
             }
         }
@@ -144,6 +136,28 @@ struct KorekoreAccountCard: View {
             if !keys.elevenlabs.set && !keys.volc.set {
                 KDivider()
                 row { warning(String(localized: "No key yet, so replies stay text.")) }
+            }
+        case "qwen":
+            if let qwen = keys.qwen {
+                KDivider()
+                KorekoreOwnKeyRow(title: String(localized: "Alibaba Cloud Model Studio key"), key: qwen.key,
+                                  refused: String(localized: "Alibaba Cloud refused this key. Check it, and where it is from.")) { key in
+                    await saving { try await model.client.setQwenKey(key) }
+                }
+                if !qwen.set {
+                    KDivider()
+                    row { warning(String(localized: "No key yet, so replies stay text.")) }
+                }
+                KDivider()
+                choicesRow(String(localized: "The key is from"),
+                           [("china", String(localized: "China (Beijing)")), ("international", String(localized: "International (Singapore)"))],
+                           picked: qwen.region) { setQwen(["region": $0]) }
+                KDivider()
+                // A menu: a row of five is wider than the card.
+                row {
+                    Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+                    KMenu(selection: qwen.voice, options: qwen.voices.map { ($0, replyVoiceName($0)) }) { setQwen(["voice": $0]) }
+                }
             }
         case "server":
             if let server = keys.synthesis {
@@ -196,16 +210,24 @@ struct KorekoreAccountCard: View {
         .padding(.horizontal, 16)
     }
 
-    /// The services online, each as the daemon and the user name it, with the picked one filled.
-    private func servicesRow(_ services: [(String, String)], picked: String, pick: @escaping (String) -> Void) -> some View {
+    /// A few things to pick one of, such as the services online, each as the daemon and the user name it, with the picked one filled.
+    private func choicesRow(_ title: String, _ choices: [(String, String)], picked: String, pick: @escaping (String) -> Void) -> some View {
         HStack(spacing: 8) {
-            Text("Service").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(services, id: \.0) { way, label in
-                Button(label) { pick(way) }.kButton(way == picked ? .sun : .paper)
+            Text(title).font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                ForEach(choices, id: \.0) { id, label in
+                    Button(label) { pick(id) }.kButton(id == picked ? .sun : .paper)
+                }
             }
+            // Before the title, which fills the row, or the names are cut short.
+            .layoutPriority(1)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
+    }
+
+    private func voicesRow(_ voices: [String], picked: String, pick: @escaping (String) -> Void) -> some View {
+        choicesRow(String(localized: "Voice"), voices.map { ($0, replyVoiceName($0)) }, picked: picked, pick: pick)
     }
 
     /// What is missing before the picked way works. Not a tag: its capitals make an address hard to read.
@@ -231,20 +253,33 @@ struct KorekoreAccountCard: View {
         }
     }
 
-    /// One of this computer's voices, as the user reads it; one newer than this App by its id.
+    /// A voice of this computer or of Qwen's, as the user reads it; one newer than this App by its id.
     private func replyVoiceName(_ voice: String) -> String {
         switch voice {
         case "suqing": String(localized: "Suqing (female)")
         case "linxi": String(localized: "Linxi (female)")
         case "luchuan": String(localized: "Luchuan (male)")
+        case "longanhuan_v3.1": String(localized: "Anhuan (female)")
+        case "longanlingxin_v3.1": String(localized: "Lingxin (female)")
+        case "longanfengyue_v3.1": String(localized: "Fengyue (female)")
+        case "xunanchuan_v3.1": String(localized: "Nanchuan (male)")
+        case "loongbella_v3.1": String(localized: "Bella (female)")
         default: voice
         }
     }
 
     /// The status stream then shows the change.
     private func setReplyVoice(way: String? = nil, voice: String? = nil) {
+        changeVoice { try await model.client.setReplyVoice(way: way, voice: voice) }
+    }
+
+    private func setQwen(_ change: [String: String]) {
+        changeVoice { try await model.client.setQwen(change) }
+    }
+
+    private func changeVoice(_ change: @escaping () async throws -> Void) {
         Task {
-            do { try await model.client.setReplyVoice(way: way, voice: voice) } catch {
+            do { try await change() } catch {
                 model.lastError = String(localized: "Couldn't change the voice for replies: \(error.localizedDescription)")
             }
         }
@@ -293,8 +328,12 @@ struct KorekoreAccountCard: View {
 
     /// The status stream then shows the key as set or not; true when the daemon took it.
     private func saveKey(_ provider: String, _ key: String?) async -> Bool {
+        await saving { try await model.client.setVoiceKey(provider, key) }
+    }
+
+    private func saving(_ change: () async throws -> Void) async -> Bool {
         do {
-            try await model.client.setVoiceKey(provider, key)
+            try await change()
             return true
         } catch {
             model.lastError = String(localized: "Couldn't save your own key: \(error.localizedDescription)")
