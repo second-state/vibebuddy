@@ -239,8 +239,9 @@ impl crate::App {
             let voice = (server == client::SpeechServer::Synthesis).then(|| input(tr("Voice ID", &[]), &draft.voice, |draft, typed| draft.voice = typed));
             let groq = (server == client::SpeechServer::Recognition).then(|| {
                 let filled = client::SpeechServerDraft { url: client::GROQ_URL.to_owned(), model: client::GROQ_MODEL.to_owned(), ..draft.clone() };
-                pill(tr("Fill in Groq's", &[]), Fill::Paper, Some(Message::SpeechServerDraft(server, filled)))
+                pill(tr("Use Groq's address", &[]), Fill::Paper, Some(Message::SpeechServerDraft(server, filled)))
             });
+            let key = if draft.is_groq() { tr("Groq key, from console.groq.com", &[]) } else { tr("Key, if it needs one", &[]) };
             column![
                 row![title].push(groq).spacing(10).align_y(Alignment::Center),
                 row![
@@ -248,7 +249,7 @@ impl crate::App {
                     input(tr("Model", &[]), &draft.model, |draft, typed| draft.model = typed),
                 ]
                 .spacing(10),
-                row![].push(voice).push(input(tr("Key, if it needs one", &[]), &draft.key, |draft, typed| draft.key = typed).secure(true)).push(pill(
+                row![].push(voice).push(input(key, &draft.key, |draft, typed| draft.key = typed).secure(true)).push(pill(
                     tr("Save", &[]),
                     Fill::Sun,
                     draft.complete(server).then_some(Message::SaveSpeechServer(server)),

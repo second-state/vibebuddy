@@ -485,7 +485,7 @@ struct KorekoreSpeechServerRow: View {
                     Button(String(localized: "Clear")) { Task { _ = await save(nil) } }.kButton()
                 } else if !hasVoice {
                     // Groq's recognition works like OpenAI's; only its key is left to type.
-                    Button(String(localized: "Fill in Groq's")) { (url, model) = ("https://api.groq.com/openai/v1", "whisper-large-v3-turbo") }.kButton()
+                    Button(String(localized: "Use Groq's address")) { (url, model) = (Self.groqURL, "whisper-large-v3-turbo") }.kButton()
                 }
             }
             if server.set {
@@ -502,7 +502,7 @@ struct KorekoreSpeechServerRow: View {
                     if hasVoice {
                         KField(String(localized: "Voice ID"), text: $voice).onSubmit { submit() }
                     }
-                    KField(String(localized: "Key, if it needs one"), text: $key, secure: true).onSubmit { submit() }
+                    KField(isGroq ? String(localized: "Groq key, from console.groq.com") : String(localized: "Key, if it needs one"), text: $key, secure: true).onSubmit { submit() }
                     Button(String(localized: "Save")) { submit() }.kButton(.sun).disabled(!complete)
                 }
             }
@@ -514,8 +514,12 @@ struct KorekoreSpeechServerRow: View {
     /// Everything the server needs is typed; the daemon checks the address.
     private var complete: Bool {
         let typed = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return typed(url) && typed(model) && (!hasVoice || typed(voice))
+        return typed(url) && typed(model) && (!hasVoice || typed(voice)) && (!isGroq || typed(key))
     }
+
+    private static let groqURL = "https://api.groq.com/openai/v1"
+    /// Groq always needs a key, and a new user has to know where to get one.
+    private var isGroq: Bool { url.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Self.groqURL) }
 
     private func submit() {
         guard complete else { return }

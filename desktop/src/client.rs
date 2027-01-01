@@ -366,7 +366,12 @@ impl SpeechServerDraft {
     /// Everything the server needs is typed; the daemon checks the address.
     pub fn complete(&self, server: SpeechServer) -> bool {
         let typed = |text: &str| !text.trim().is_empty();
-        typed(&self.url) && typed(&self.model) && (server == SpeechServer::Recognition || typed(&self.voice))
+        typed(&self.url) && typed(&self.model) && (server == SpeechServer::Recognition || typed(&self.voice)) && (!self.is_groq() || typed(&self.key))
+    }
+
+    /// Groq always needs a key, and a new user has to know where to get one.
+    pub fn is_groq(&self) -> bool {
+        self.url.trim().starts_with(GROQ_URL)
     }
 }
 
@@ -731,6 +736,16 @@ mod tests {
         assert_eq!(link.problem, Some(Problem::CodexAuthLinkUnavailable));
         let later = parse(r#"{"enabled":true,"thread_id":null,"revision":0,"ready":false,"problem":"something_new"}"#);
         assert_eq!(later.problem, Some(Problem::Other));
+    }
+
+    #[test]
+    fn a_groq_server_is_complete_only_with_its_key() {
+        let mut draft = SpeechServerDraft { url: format!(" {GROQ_URL}/"), model: GROQ_MODEL.to_owned(), ..Default::default() };
+        assert!(draft.is_groq() && !draft.complete(SpeechServer::Recognition));
+        draft.key = "gsk_x".to_owned();
+        assert!(draft.complete(SpeechServer::Recognition));
+        let local = SpeechServerDraft { url: "http://127.0.0.1:8000/v1".to_owned(), model: "m".to_owned(), ..Default::default() };
+        assert!(local.complete(SpeechServer::Recognition));
     }
 
     #[test]
