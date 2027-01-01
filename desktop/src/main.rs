@@ -281,15 +281,15 @@ enum Message {
     ClearOwnKey(client::KeyProvider),
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
-    /// What hears voice commands: this computer, or online.
-    RecognizeOnComputer(bool),
+    /// What hears voice commands: `service`, `groq`, `server` or `computer`.
+    PickRecognition(&'static str),
     RecognitionPicked(Result<(), String>),
     SpeechServerDraft(client::SpeechServer, client::SpeechServerDraft),
     SaveSpeechServer(client::SpeechServer),
     ClearSpeechServer(client::SpeechServer),
     SpeechServerSaved(client::SpeechServer, Result<(), String>),
-    /// This computer speaks the replies, or the Character's voice does.
-    SpeakOnComputer(bool),
+    /// What speaks the replies: `character`, `server` or `computer`.
+    PickReplyWay(&'static str),
     /// Which of this computer's voices.
     PickReplyVoice(String),
     ReplyVoiceSaved(Result<(), String>),
@@ -1541,7 +1541,7 @@ impl App {
                 Ok(()) => self.own_key_drafts[provider as usize].clear(),
                 Err(error) => self.notice = Some(Err(tr("Couldn't save your own key: %@", &[&error]))),
             },
-            Message::RecognizeOnComputer(on) => return Task::perform(client::set_recognition(on), Message::RecognitionPicked),
+            Message::PickRecognition(choice) => return Task::perform(client::set_recognition(choice), Message::RecognitionPicked),
             Message::RecognitionPicked(result) => {
                 if let Err(error) = result {
                     self.notice = Some(Err(tr("Couldn't change speech recognition: %@", &[&error])));
@@ -1561,7 +1561,7 @@ impl App {
                 Ok(()) => self.speech_server_drafts[server as usize] = client::SpeechServerDraft::default(),
                 Err(error) => self.notice = Some(Err(tr("Couldn't save the server: %@", &[&error]))),
             },
-            Message::SpeakOnComputer(on) => return Task::perform(client::set_reply_voice_on(on), Message::ReplyVoiceSaved),
+            Message::PickReplyWay(way) => return Task::perform(client::set_reply_way(way), Message::ReplyVoiceSaved),
             Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
             Message::ReplyVoiceSaved(result) => {
                 if let Err(error) = result {

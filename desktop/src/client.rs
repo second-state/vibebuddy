@@ -237,7 +237,7 @@ impl ResidentInfo {
         Some(match self.voice_off.as_deref()? {
             "bridge_firmware" => tr("The box is on its UART bridge, and its firmware can't carry voice there. Update the firmware, or plug the cable into the box's native USB port.", &[]),
             "bridge_slow" => tr("The box is on its UART bridge, which didn't hold the speed voice needs. Plug the cable into the box's native USB port, or plug it in again to try once more.", &[]),
-            "own_key" => tr("Voice commands need your own Groq key or speech recognition server, this computer signed in to VibeBuddy, or speech recognition on this computer. Set one of them up on the General page.", &[]),
+            "own_key" => tr("The speech recognition you picked isn't set up. Set it up, or pick another, under Speech recognition on the General page.", &[]),
             "signed_out" => tr("Voice needs this computer signed in to VibeBuddy. Sign in on the General page.", &[]),
             _ => return None,
         })
@@ -314,9 +314,6 @@ pub enum KeyProvider {
 }
 
 impl KeyProvider {
-    /// The providers of spoken replies.
-    pub const REPLIES: [Self; 2] = [Self::ElevenLabs, Self::Volc];
-
     /// Its name in the daemon's API.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -395,9 +392,8 @@ async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {
     Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
 }
 
-/// Picks what hears voice commands: a model on this computer, whose download this starts, or online.
-pub async fn set_recognition(on_computer: bool) -> Result<(), String> {
-    let choice = if on_computer { "computer" } else { "online" };
+/// Picks what hears voice commands: `service`, `groq`, `server`, or `computer`, whose download this starts.
+pub async fn set_recognition(choice: &'static str) -> Result<(), String> {
     let request = reqwest::Client::new().put(format!("{BASE}/v1/recognition")).json(&serde_json::json!({"choice": choice}));
     let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
     let status = response.status();
@@ -408,9 +404,9 @@ pub async fn set_recognition(on_computer: bool) -> Result<(), String> {
     Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
 }
 
-/// Has this computer speak the replies, whose model's download this starts, or the Character's voice again.
-pub async fn set_reply_voice_on(on: bool) -> Result<(), String> {
-    put_reply_voice(serde_json::json!({"on": on})).await
+/// Picks what speaks the replies: `character`, `server`, or `computer`, whose download this starts.
+pub async fn set_reply_way(way: &'static str) -> Result<(), String> {
+    put_reply_voice(serde_json::json!({"way": way})).await
 }
 
 /// Picks which of this computer's voices speaks the replies.
@@ -734,7 +730,7 @@ mod tests {
         let bridge = parse(r#"{"enabled":true,"ready":true,"voice_off":"bridge_firmware"}"#);
         assert!(bridge.voice_off_note().is_some_and(|note| note.contains("UART bridge")), "{bridge:?}");
         assert_eq!(parse(r#"{"enabled":true,"voice_off":"allowance"}"#).voice_off_note(), None, "no daily allowance any more");
-        assert!(parse(r#"{"enabled":true,"voice_off":"own_key"}"#).voice_off_note().is_some_and(|note| note.contains("Groq")));
+        assert!(parse(r#"{"enabled":true,"voice_off":"own_key"}"#).voice_off_note().is_some_and(|note| note.contains("General page")));
         assert_eq!(parse(r#"{"enabled":true,"voice_off":"something_new"}"#).voice_off_note(), None);
     }
 
