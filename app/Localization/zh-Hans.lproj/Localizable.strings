@@ -491,13 +491,27 @@
 "Or use a speech recognition server of your own: any service that works like OpenAI's, or one on this computer. While it is set, your recordings go only there, and a Groq key isn't used." = "也可以用自己的语音识别服务：任何兼容 OpenAI 接口的服务，或者这台电脑上运行的服务。设好后，录音只发到那里，不再用 Groq 密钥。";
 "Your own speech recognition" = "自己的语音识别服务";
 "This server refused the key. Voice commands fail until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，语音指令用不了：请清除后重新设置。";
-"Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice. The character's announcements don't change." = "口头回复用的是角色的声音。想换一个，就设一个兼容 OpenAI 接口的语音合成服务，再填它的一个声音。设好后，每条回复只发到那里，用这个声音说出来。角色的播报不变。";
+"Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice, unless this computer speaks the replies. The character's announcements don't change." = "口头回复用的是角色的声音。想换一个，就设一个兼容 OpenAI 接口的语音合成服务，再填它的一个声音。设好后，每条回复只发到那里，用这个声音说出来；打开“用本机声音念回复”时除外。角色的播报不变。";
 "Your own voice for replies" = "自选回复声音";
 "This server refused the key. Replies stay silent until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，回复不会出声：请清除后重新设置。";
 "Address, ending in /v1" = "地址，以 /v1 结尾";
 "Key, if it needs one" = "密钥，不需要就留空";
 "Couldn't save the server: %@" = "保存服务失败：%@";
 "Model" = "模型";
+
+/* The voice for spoken replies: the character's, or one on this computer */
+"Voice for spoken replies" = "口头回复的声音";
+"Speak replies on this computer" = "用本机声音念回复";
+"With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change." = "打开后，回复不再用角色的声音，改由这台电脑用你在这里选的声音念。不用密钥，回复的文字只留在这台电脑上。第一次打开要下载约 7 MB。角色的播报不受影响。";
+"You have no key for spoken replies, so they stay text. Turn this on to hear them." = "你还没有填语音回复的密钥，所以回复只显示文字。打开这一项就能听到。";
+"Suqing (female)" = "苏晴（女声）";
+"Linxi (female)" = "林溪（女声）";
+"Luchuan (male)" = "陆川（男声）";
+"Downloading… %@" = "正在下载… %@";
+"Getting ready…" = "正在准备…";
+"Ready" = "已就绪";
+"The voice isn't ready, so replies stay text: %@" = "本机声音还没准备好，回复暂时只显示文字：%@";
+"Couldn't change the voice for replies: %@" = "更改回复的声音失败：%@";
 
 /* Making a Character (ADR-0023) */
 "Name" = "名字";

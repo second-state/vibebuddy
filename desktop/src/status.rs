@@ -23,6 +23,8 @@ pub struct Status {
     pub account: Account,
     /// Which of the user's own keys for spoken replies are set (ADR-0023); absent from older daemons.
     pub voice_keys: Option<VoiceKeys>,
+    /// Whether this computer speaks the replies; absent from older daemons, which can't.
+    pub reply_voice: Option<ReplyVoice>,
     /// The Character being made, or the last one made since the daemon started (ADR-0023); absent when there is none,
     /// and from older daemons.
     pub making: Option<crate::making::Making>,
@@ -40,6 +42,28 @@ pub struct VibePlay {
     pub paired: bool,
     pub connected: bool,
     pub address: Option<String>,
+}
+
+/// What speaks the replies: a voice on this computer when `on`, else the Character's.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ReplyVoice {
+    pub on: bool,
+    /// The one picked of `voices`, also while it is off.
+    pub voice: String,
+    pub voices: Vec<String>,
+    pub model: VoiceModel,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct VoiceModel {
+    /// `off`, `preparing`, `ready` or `failed`.
+    pub state: String,
+    /// Of the download, while there is one.
+    pub percent: Option<u8>,
+    /// Why it failed.
+    pub problem: Option<String>,
 }
 
 /// The daemon says only whether each key is set, and whether its provider refused it; a key never comes back.
@@ -712,6 +736,10 @@ mod tests {
     fn own_keys_read_as_absent_from_an_older_daemon() {
         let status: Status = serde_json::from_str(LIVE).expect("status");
         assert_eq!(status.voice_keys, None);
+        assert_eq!(status.reply_voice, None, "an older daemon has only the Character's voice");
+        let reply: ReplyVoice = serde_json::from_str(r#"{"on":true,"voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#).expect("reply voice");
+        assert!(reply.on && reply.voice == "linxi" && reply.voices.len() == 2);
+        assert_eq!(reply.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         let keys: VoiceKeys = serde_json::from_str(r#"{"elevenlabs": {"set": true, "refused": true}, "volc": {"set": false, "refused": false}}"#).expect("keys");
         assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), groq: None, recognition: None, synthesis: None });
     }

@@ -84,7 +84,7 @@ struct KorekoreAccountCard: View {
                     if let synthesis = keys.synthesis {
                         KDivider()
                         row {
-                            KNote(String(localized: "Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice. The character's announcements don't change."))
+                            KNote(String(localized: "Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice, unless this computer speaks the replies. The character's announcements don't change."))
                         }
                         KDivider()
                         KorekoreSpeechServerRow(title: String(localized: "Your own voice for replies"), server: synthesis, hasVoice: true,
@@ -94,6 +94,11 @@ struct KorekoreAccountCard: View {
                     }
                 }
             }
+            // A daemon older than the choice has only the Character's voice.
+            if let reply = model.status?.replyVoice {
+                Text("Voice for spoken replies").font(.rounded(15)).padding(.leading, 4)
+                replyVoice(reply)
+            }
         }
         .onChange(of: account?.signedIn) { _ in waiting = false }
         .onDisappear { watching?.cancel(); paying = nil }
@@ -102,6 +107,70 @@ struct KorekoreAccountCard: View {
         // Back from Stripe's pages in the browser: read the plan and the voice credit again.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             if account?.signedIn == true { Task { try? await model.client.refreshAccount() } }
+        }
+    }
+
+    /// Whether this computer speaks the replies, in which voice, and how far its model is.
+    private func replyVoice(_ reply: ReplyVoiceStatus) -> some View {
+        let keyless = model.status?.voiceKeys.map { !$0.elevenlabs.set && !$0.volc.set && $0.synthesis?.set != true } ?? false
+        let about = String(localized: "With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change.")
+        let hint = String(localized: "You have no key for spoken replies, so they stay text. Turn this on to hear them.")
+        return KRows {
+            KRow(String(localized: "Speak replies on this computer"), detail: keyless && !reply.on ? about + "\n" + hint : about) {
+                KToggle(String(localized: "Speak replies on this computer"), isOn: Binding(
+                    get: { reply.on },
+                    set: { on in setReplyVoice(on: on) }))
+            }
+            if reply.on {
+                KDivider()
+                HStack(spacing: 8) {
+                    ForEach(reply.voices, id: \.self) { voice in
+                        Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
+                    }
+                    Spacer()
+                    if reply.model.state == "ready" {
+                        KTag(String(localized: "Ready"), color: Theme.Colors.doneText)
+                    } else if reply.model.state == "preparing" {
+                        if let percent = reply.model.percent {
+                            KTag(String(localized: "Downloading… \("\(percent)%")"), color: Theme.Colors.waitText)
+                        } else {
+                            KTag(String(localized: "Getting ready…"), color: Theme.Colors.waitText)
+                        }
+                    }
+                }
+                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                if reply.model.state == "failed" {
+                    KDivider()
+                    row {
+                        // Not a tag: its capitals make an address hard to read.
+                        Text(verbatim: String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")"))
+                            .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button(String(localized: "Try again")) { setReplyVoice(on: true) }.kButton()
+                    }
+                }
+            }
+        }
+    }
+
+    /// One of this computer's voices, as the user reads it; one newer than this App by its id.
+    private func replyVoiceName(_ voice: String) -> String {
+        switch voice {
+        case "suqing": String(localized: "Suqing (female)")
+        case "linxi": String(localized: "Linxi (female)")
+        case "luchuan": String(localized: "Luchuan (male)")
+        default: voice
+        }
+    }
+
+    /// The status stream then shows the change.
+    private func setReplyVoice(on: Bool? = nil, voice: String? = nil) {
+        Task {
+            do { try await model.client.setReplyVoice(on: on, voice: voice) } catch {
+                model.lastError = String(localized: "Couldn't change the voice for replies: \(error.localizedDescription)")
+            }
         }
     }
 

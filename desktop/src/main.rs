@@ -285,6 +285,11 @@ enum Message {
     SaveSpeechServer(client::SpeechServer),
     ClearSpeechServer(client::SpeechServer),
     SpeechServerSaved(client::SpeechServer, Result<(), String>),
+    /// This computer speaks the replies, or the Character's voice does.
+    SpeakOnComputer(bool),
+    /// Which of this computer's voices.
+    PickReplyVoice(String),
+    ReplyVoiceSaved(Result<(), String>),
     Done(Result<(), String>),
     Quit,
     /// A section picked in the korekore UI's sidebar (ADR-0021).
@@ -1547,6 +1552,13 @@ impl App {
                 Ok(()) => self.speech_server_drafts[server as usize] = client::SpeechServerDraft::default(),
                 Err(error) => self.notice = Some(Err(tr("Couldn't save the server: %@", &[&error]))),
             },
+            Message::SpeakOnComputer(on) => return Task::perform(client::set_reply_voice_on(on), Message::ReplyVoiceSaved),
+            Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
+            Message::ReplyVoiceSaved(result) => {
+                if let Err(error) = result {
+                    self.notice = Some(Err(tr("Couldn't change the voice for replies: %@", &[&error])));
+                }
+            }
             Message::Done(result) => {
                 // The box answers a volume change through the status stream; drop the dragged value then.
                 self.volume = None;

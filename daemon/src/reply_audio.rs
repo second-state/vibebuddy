@@ -5,10 +5,8 @@
 
 use std::io::Read;
 
-use mp3lame_encoder::{Bitrate, Builder, Encoder, FlushGap, Mode, MonoPcm, Quality};
+use crate::local_voice::Mp3;
 
-/// What the box's speaker runs at.
-const RATE: u32 = 24_000;
 /// No reply needs more than ten minutes, as in [`crate::synthesis`].
 const MAX_SECONDS: u64 = 600;
 /// As much of a WAV's chunks before its samples as is read past.
@@ -75,15 +73,15 @@ impl Format {
         self.channels * if self.float { 4 } else { 2 }
     }
 
-    /// Whole frames, mixed down to mono.
-    fn mono(self, bytes: &[u8]) -> Vec<i16> {
+    /// Whole frames, mixed down to mono, from -1 to 1.
+    fn mono(self, bytes: &[u8]) -> Vec<f32> {
         let sample = |bytes: &[u8]| match *bytes {
-            [a, b, c, d] => f32::from_le_bytes([a, b, c, d]).clamp(-1.0, 1.0) * 32767.0,
-            [a, b] => f32::from(i16::from_le_bytes([a, b])),
+            [a, b, c, d] => f32::from_le_bytes([a, b, c, d]).clamp(-1.0, 1.0),
+            [a, b] => f32::from(i16::from_le_bytes([a, b])) / 32768.0,
             _ => 0.0,
         };
         let width = self.frame() / self.channels;
-        bytes.chunks_exact(self.frame()).map(|frame| (frame.chunks_exact(width).map(sample).sum::<f32>() / self.channels as f32) as i16).collect()
+        bytes.chunks_exact(self.frame()).map(|frame| frame.chunks_exact(width).map(sample).sum::<f32>() / self.channels as f32).collect()
     }
 }
 
@@ -114,12 +112,10 @@ fn forward_wav(mut reader: impl Read, name: &str, on_audio: &mut dyn FnMut(&[u8]
     // A server that streams writes 0 or a huge size: the audio then runs to the end of the answer.
     let known = (1..0x7fff_0000).contains(&size).then_some(u64::from(size));
     let mut reader = reader.take(known.unwrap_or(u64::MAX));
-    let mut encoder = encoder(format.rate).map_err(|error| format!("starting the MP3 encoder: {error}"))?;
+    let mut encoder = Mp3::new(format.rate)?;
     let mut left = MAX_SECONDS * u64::from(format.rate);
     let mut buffer = vec![0; format.frame() * 2048];
     let mut pending = 0;
-    let mut mp3 = Vec::new();
-    let failed = |error| format!("encoding MP3: {error}");
     loop {
         // One read at a time, so the first audio goes out as soon as it is here.
         let read = reader.read(&mut buffer[pending..]).map_err(|error| cut(name, &error))?;
@@ -132,32 +128,13 @@ fn forward_wav(mut reader: impl Read, name: &str, on_audio: &mut dyn FnMut(&[u8]
         buffer.copy_within(whole..pending, 0);
         pending -= whole;
         left = left.checked_sub(samples.len() as u64).ok_or_else(|| format!("{name} sent more audio than any reply needs"))?;
-        mp3.clear();
-        // LAME's own bound, and room for what resampling up from 8 kHz adds.
-        mp3.reserve(mp3lame_encoder::max_required_buffer_size(samples.len() * 3));
-        encoder.encode_to_vec(MonoPcm(&samples), &mut mp3).map_err(failed)?;
-        if !mp3.is_empty() && !on_audio(&mp3) {
+        let mp3 = encoder.encode(&samples)?;
+        if !mp3.is_empty() && !on_audio(mp3) {
             return Ok(false);
         }
     }
-    mp3.clear();
-    mp3.reserve(mp3lame_encoder::max_required_buffer_size(0));
-    encoder.flush_to_vec::<FlushGap>(&mut mp3).map_err(failed)?;
-    Ok(mp3.is_empty() || on_audio(&mp3))
-}
-
-/// 24 kHz mono at 48 kbps, what the box's buffers are sized for.
-fn encoder(rate: u32) -> Result<Encoder, mp3lame_encoder::BuildError> {
-    Builder::new()
-        .ok_or(mp3lame_encoder::BuildError::NoMem)?
-        .with_num_channels(1)?
-        .with_sample_rate(rate)?
-        .with_output_sample_rate(std::num::NonZeroU32::new(RATE))?
-        .with_mode(Mode::Mono)?
-        .with_brate(Bitrate::Kbps48)?
-        .with_quality(Quality::Good)?
-        .with_to_write_vbr_tag(false)?
-        .build()
+    let mp3 = encoder.finish()?;
+    Ok(mp3.is_empty() || on_audio(mp3))
 }
 
 fn forward_mp3(mut reader: impl Read, name: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {

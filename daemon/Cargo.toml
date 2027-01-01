@@ -46,7 +46,9 @@ vibebuddy-firmware-core = { path = "../firmware-rs/core" }
 # make-character.sh's names (a SHA-1 of the text) and its way of dropping a form of address, for made Characters.
 regex.workspace = true
 sha1 = "0.11"
-# LAME, for replies from a speech server of the user's own (reply_audio.rs): the box plays only MP3 at 24 kHz.
+# A voice made on this computer (local_voice.rs): mili-tts v0.3.3, by its commit since it isn't on crates.io, and LAME,
+# also for replies from a speech server of the user's own (reply_audio.rs), since the box plays only MP3 at 24 kHz. mili-web is its demo page's crate, the one that joins its parts.
+mili-web = { git = "https://github.com/kevinzhow/mili-tts", rev = "e993a998ac4ef55d090f2c5bd6f881749eac1f8a" }
 mp3lame-encoder = "0.3"
 
 # Watching the supervising app's process (main.rs) and the device name (identity.rs) on Windows.

@@ -159,7 +159,7 @@ The Agent the resident session runs on: the user's own Codex, or the user's own 
 _Avoid_: model (that is what the brain runs on), backend, engine, provider
 
 **Spoken reply (口头回复)**:
-The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
+The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked, in the voice of a speech server the user set (ADR-0029), or in a voice on this computer (ADR-0030) when the user turned that on. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
 _Avoid_: line (lines are written in advance), announcement, TTS, response
 
 **Chat (聊天)**:
@@ -253,6 +253,7 @@ Fixed wording for the App's English UI and English logs. Use these words when wr
 | 语音指令 | voice command | |
 | 常驻会话 | resident session | Not shown to users so far; in the UI the buddy is the one you talk to |
 | 口头回复 | spoken reply | |
+| 本机声音 | voice on this computer | One of the three voices the daemon makes itself for spoken replies; not "local TTS" in the UI |
 | 聊天 / 和小助手聊天 | chat / Chat with the buddy | Talking to the buddy itself while no Agent waits for the user (ADR-0027, proposed); "Chat with the buddy" is the App's switch for it; never "Grok" in the UI |
 | 对话 | conversation | The settings tab (Conversation) listing voice commands and the buddy's spoken replies; shown only while the resident session is on |
 | 由谁回答 / 自动 | Answered by / Automatic | The brain setting on the Conversation tab: Automatic, Codex or Claude Code; "brain" stays a code word |
