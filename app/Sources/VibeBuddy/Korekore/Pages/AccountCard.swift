@@ -120,8 +120,11 @@ struct KorekoreAccountCard: View {
                 if reply.model.state == "failed" {
                     KDivider()
                     row {
-                        KTag(String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")"), color: Theme.Colors.korePinkText)
-                        Spacer()
+                        // Not a tag: its capitals make an address hard to read.
+                        Text(verbatim: String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")"))
+                            .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         Button(String(localized: "Try again")) { setReplyVoice(on: true) }.kButton()
                     }
                 }

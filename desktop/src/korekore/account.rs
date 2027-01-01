@@ -4,7 +4,7 @@
 use iced::widget::{Space, button, column, container, image, row, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
-use super::controls::{Fill, bar, bold, card, card_with, divider, field, heading, note, picker, pill, rows, small, switch, tag, trash_pill};
+use super::controls::{Fill, bar, bold, card, card_with, divider, field, heading, note, picker, pill, regular, rows, small, switch, tag, trash_pill};
 use super::theme;
 use crate::i18n::tr;
 use crate::status;
@@ -168,7 +168,7 @@ impl crate::App {
             items.push(divider());
             items.push(line(
                 row![
-                    container(tag(tr("The voice isn't ready, so replies stay text: %@", &[&model.problem.as_deref().unwrap_or("—")]), theme::KORE_PINK_TEXT)).width(Length::Fill),
+                    text(tr("The voice isn't ready, so replies stay text: %@", &[&model.problem.as_deref().unwrap_or("—")])).font(regular()).size(13).color(theme::KORE_PINK_TEXT).width(Length::Fill),
                     pill(tr("Try again", &[]), Fill::Paper, Some(Message::SpeakOnComputer(true))),
                 ]
                 .spacing(10)
