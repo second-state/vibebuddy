@@ -50,6 +50,9 @@ pub struct VoiceKeys {
     pub volc: VoiceKey,
     /// For speech recognition; None from a daemon before it.
     pub groq: Option<VoiceKey>,
+    /// Speech servers of the user's own (ADR-0029); None from a daemon before them.
+    pub recognition: Option<SpeechServer>,
+    pub synthesis: Option<SpeechServer>,
 }
 
 impl VoiceKeys {
@@ -57,6 +60,25 @@ impl VoiceKeys {
     /// and can keep using or clear them.
     pub fn shows_volc(&self) -> bool {
         self.volc.set
+    }
+}
+
+/// A speech server of the user's own; its key never comes back, like the others.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SpeechServer {
+    pub set: bool,
+    pub refused: bool,
+    pub url: Option<String>,
+    pub model: Option<String>,
+    /// For synthesis only.
+    pub voice: Option<String>,
+}
+
+impl SpeechServer {
+    /// What is set, on one line: the model, the voice if it has one, and the address.
+    pub fn summary(&self) -> String {
+        [&self.model, &self.voice, &self.url].into_iter().flatten().map(String::as_str).collect::<Vec<_>>().join(" · ")
     }
 }
 
@@ -691,7 +713,19 @@ mod tests {
         let status: Status = serde_json::from_str(LIVE).expect("status");
         assert_eq!(status.voice_keys, None);
         let keys: VoiceKeys = serde_json::from_str(r#"{"elevenlabs": {"set": true, "refused": true}, "volc": {"set": false, "refused": false}}"#).expect("keys");
-        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), groq: None });
+        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), groq: None, recognition: None, synthesis: None });
+    }
+
+    #[test]
+    fn a_speech_server_reads_with_what_it_is_set_to() {
+        let keys: VoiceKeys = serde_json::from_str(
+            r#"{"recognition": {"set": false, "refused": false}, "synthesis": {"set": true, "refused": true, "url": "http://127.0.0.1:8880/v1", "model": "kokoro", "voice": "af_sky"}}"#,
+        )
+        .expect("keys");
+        assert_eq!(keys.recognition, Some(SpeechServer::default()));
+        let synthesis = keys.synthesis.expect("a server");
+        assert!(synthesis.set && synthesis.refused);
+        assert_eq!(synthesis.summary(), "kokoro · af_sky · http://127.0.0.1:8880/v1");
     }
 
     #[test]

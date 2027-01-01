@@ -61,12 +61,35 @@ struct KorekoreAccountCard: View {
                     if let groq = keys.groq {
                         KDivider()
                         row {
-                            KNote(String(localized: "Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit."))
+                            KNote(String(localized: "Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it or a server of your own, voice commands need this computer signed in, and they use your voice credit."))
                         }
                         KDivider()
                         KorekoreOwnKeyRow(title: "Groq", key: groq,
                                           refused: String(localized: "Groq refused your own key. Voice commands stop until you set another one.")) { key in
                             await saveKey("groq", key)
+                        }
+                    }
+                    // A daemon older than speech servers doesn't report them.
+                    if let recognition = keys.recognition {
+                        KDivider()
+                        row {
+                            KNote(String(localized: "Or use a speech recognition server of your own: any service that works like OpenAI's, or one on this computer. While it is set, your recordings go only there, and a Groq key isn't used."))
+                        }
+                        KDivider()
+                        KorekoreSpeechServerRow(title: String(localized: "Your own speech recognition"), server: recognition, hasVoice: false,
+                                                refused: String(localized: "This server refused the key. Voice commands fail until it takes one: clear it and set it again.")) { server in
+                            await saveServer("recognition", server)
+                        }
+                    }
+                    if let synthesis = keys.synthesis {
+                        KDivider()
+                        row {
+                            KNote(String(localized: "Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice. The character's announcements don't change."))
+                        }
+                        KDivider()
+                        KorekoreSpeechServerRow(title: String(localized: "Your own voice for replies"), server: synthesis, hasVoice: true,
+                                                refused: String(localized: "This server refused the key. Replies stay silent until it takes one: clear it and set it again.")) { server in
+                            await saveServer("synthesis", server)
                         }
                     }
                 }
@@ -130,6 +153,16 @@ struct KorekoreAccountCard: View {
             return true
         } catch {
             model.lastError = String(localized: "Couldn't save your own key: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func saveServer(_ service: String, _ server: [String: String]?) async -> Bool {
+        do {
+            try await model.client.setSpeechServer(service, server)
+            return true
+        } catch {
+            model.lastError = String(localized: "Couldn't save the server: \(error.localizedDescription)")
             return false
         }
     }
@@ -241,5 +274,68 @@ struct KorekoreOwnKeyRow: View {
         let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return }
         Task { if await save(typed) { draft = "" } }
+    }
+}
+
+/// A speech server of the user's own (ADR-0029): typed and saved whole, then shown without its key, with Clear.
+struct KorekoreSpeechServerRow: View {
+    let title: String
+    let server: VoiceKeysStatus.Server
+    /// It speaks, so it needs a voice too.
+    let hasVoice: Bool
+    let refused: String
+    /// Sends the server, or nil to clear it; true when the daemon took it.
+    let save: ([String: String]?) async -> Bool
+    @State private var url = ""
+    @State private var model = ""
+    @State private var voice = ""
+    @State private var key = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text(verbatim: title).font(.rounded(14))
+                Spacer()
+                if server.set {
+                    KTag(String(localized: "Set"), color: Theme.Colors.doneText)
+                    Button(String(localized: "Clear")) { Task { _ = await save(nil) } }.kButton()
+                }
+            }
+            if server.set {
+                KNote(server.summary)
+                if server.refused {
+                    KTag(refused, color: Theme.Colors.korePinkText)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    KField(String(localized: "Address, ending in /v1"), text: $url).onSubmit { submit() }
+                    KField(String(localized: "Model"), text: $model).onSubmit { submit() }
+                }
+                HStack(spacing: 10) {
+                    if hasVoice {
+                        KField(String(localized: "Voice ID"), text: $voice).onSubmit { submit() }
+                    }
+                    KField(String(localized: "Key, if it needs one"), text: $key, secure: true).onSubmit { submit() }
+                    Button(String(localized: "Save")) { submit() }.kButton(.sun).disabled(!complete)
+                }
+            }
+        }
+        .padding(.vertical, 11)
+        .padding(.horizontal, 16)
+    }
+
+    /// Everything the server needs is typed; the daemon checks the address.
+    private var complete: Bool {
+        let typed = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        return typed(url) && typed(model) && (!hasVoice || typed(voice))
+    }
+
+    private func submit() {
+        guard complete else { return }
+        var typed = ["url": url, "model": model, "key": key]
+        if hasVoice { typed["voice"] = voice }
+        Task {
+            if await save(typed) { (url, model, voice, key) = ("", "", "", "") }
+        }
     }
 }

@@ -46,6 +46,8 @@ vibebuddy-firmware-core = { path = "../firmware-rs/core" }
 # make-character.sh's names (a SHA-1 of the text) and its way of dropping a form of address, for made Characters.
 regex.workspace = true
 sha1 = "0.11"
+# LAME, for replies from a speech server of the user's own (reply_audio.rs): the box plays only MP3 at 24 kHz.
+mp3lame-encoder = "0.3"
 
 # Watching the supervising app's process (main.rs) and the device name (identity.rs) on Windows.
 [target.'cfg(windows)'.dependencies]

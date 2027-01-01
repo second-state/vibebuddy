@@ -237,7 +237,7 @@ impl ResidentInfo {
         Some(match self.voice_off.as_deref()? {
             "bridge_firmware" => tr("The box is on its UART bridge, and its firmware can't carry voice there. Update the firmware, or plug the cable into the box's native USB port.", &[]),
             "bridge_slow" => tr("The box is on its UART bridge, which didn't hold the speed voice needs. Plug the cable into the box's native USB port, or plug it in again to try once more.", &[]),
-            "own_key" => tr("Voice commands need your own Groq key, or this computer signed in to VibeBuddy. Set the key under Your own keys, or sign in, on the General page.", &[]),
+            "own_key" => tr("Voice commands need your own Groq key or speech recognition server, or this computer signed in to VibeBuddy. Set one under Your own keys, or sign in, on the General page.", &[]),
             "signed_out" => tr("Voice needs this computer signed in to VibeBuddy. Sign in on the General page.", &[]),
             _ => return None,
         })
@@ -327,10 +327,65 @@ impl KeyProvider {
     }
 }
 
+/// What a speech server of the user's own is for (ADR-0029).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpeechServer {
+    Recognition,
+    Synthesis,
+}
+
+impl SpeechServer {
+    /// Its name in the daemon's API.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Recognition => "recognition",
+            Self::Synthesis => "synthesis",
+        }
+    }
+}
+
+/// A speech server as it is typed. No `Debug` of its key: messages are `Debug`.
+#[derive(Clone, Default)]
+pub struct SpeechServerDraft {
+    pub url: String,
+    pub model: String,
+    /// For synthesis only.
+    pub voice: String,
+    /// Empty for a server that takes none.
+    pub key: String,
+}
+
+impl std::fmt::Debug for SpeechServerDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpeechServerDraft").finish_non_exhaustive()
+    }
+}
+
+impl SpeechServerDraft {
+    /// Everything the server needs is typed; the daemon checks the address.
+    pub fn complete(&self, server: SpeechServer) -> bool {
+        let typed = |text: &str| !text.trim().is_empty();
+        typed(&self.url) && typed(&self.model) && (server == SpeechServer::Recognition || typed(&self.voice))
+    }
+}
+
+/// Sets a speech server of the user's own (None clears it).
+pub async fn set_speech_server(server: SpeechServer, draft: Option<SpeechServerDraft>) -> Result<(), String> {
+    let value = draft.map(|draft| {
+        let voice = (server == SpeechServer::Synthesis).then_some(draft.voice);
+        serde_json::json!({"url": draft.url, "model": draft.model, "voice": voice, "key": draft.key})
+    });
+    put_voice_keys(serde_json::json!({server.as_str(): value})).await
+}
+
 /// Sets the user's own key for a provider (None clears it). The daemon never sends it back; the
 /// status says it is set.
 pub async fn set_voice_key(provider: KeyProvider, key: Option<String>) -> Result<(), String> {
-    let request = reqwest::Client::new().put(format!("{BASE}/v1/voice-keys")).json(&serde_json::json!({provider.as_str(): key}));
+    put_voice_keys(serde_json::json!({provider.as_str(): key})).await
+}
+
+async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {
+    let request = reqwest::Client::new().put(format!("{BASE}/v1/voice-keys")).json(&change);
     let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
     let status = response.status();
     if status.is_success() {
