@@ -25,8 +25,8 @@ enum KorekoreSnapshots {
      "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
        "recognition":{"set":false,"refused":false},
        "synthesis":{"set":true,"refused":false,"model":"kokoro","voice":"af_sky"}},
-     "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
-     "reply_voice":{"way":"computer","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
+     "recognition":{"choice":"computer","online":"groq","model":{"state":"preparing","percent":42}},
+     "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
      "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                   {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
      "activities":[{"agent":"claude-code","title":"CC:Add Chinese to the box","state":"working"},
@@ -148,8 +148,8 @@ enum KorekoreSnapshots {
         ]
         for (name, choice, way, state) in voices {
             var status = status
-            let ready = ReplyVoiceStatus.Model(state: state, percent: 42, problem: "downloading mili-yomi-zh-q4_1.gguf: timed out")
-            status.recognition = .init(choice: choice, model: ready)
+            let ready = ReplyVoiceStatus.Model(state: state, percent: 42, problem: "downloading the model: timed out")
+            status.recognition = .init(choice: choice, online: "groq", model: ready)
             status.replyVoice?.way = way
             status.replyVoice?.model = ready
             model.showSample(status)

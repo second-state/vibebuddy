@@ -54,9 +54,12 @@ impl Choice {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 struct Saved {
     choice: Choice,
+    /// The way online picked last, kept while this computer is picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    online: Option<Choice>,
 }
 
 /// In `/v1/status`, and the answer to `PUT /v1/recognition`.
@@ -64,6 +67,8 @@ struct Saved {
 pub struct RecognitionStatus {
     /// What is used now, whether the user picked it or not.
     pub choice: Choice,
+    /// The way online: the one used now, or the one to go back to from this computer.
+    pub online: Choice,
     /// The models on this computer.
     pub model: ModelStatus,
 }
@@ -72,7 +77,7 @@ pub struct Recognition {
     /// None without a config directory, and in tests unless one sets it; then the choice can't be changed.
     file: Option<PathBuf>,
     /// None until the user picks.
-    picked: Mutex<Option<Choice>>,
+    picked: Mutex<Option<Saved>>,
     online: Arc<speech::Recognition>,
     local: Option<Arc<LocalRecognizer>>,
     changed: watch::Sender<()>,
@@ -83,7 +88,7 @@ impl Recognition {
     pub fn new(config_dir: Option<&Path>, online: Arc<speech::Recognition>, local: Option<Arc<LocalRecognizer>>) -> Self {
         let file = config_dir.map(|dir| dir.join(FILE));
         let picked = file.as_deref().and_then(load);
-        if let (Some(Choice::Computer), Some(local)) = (picked, &local) {
+        if let (Some(Choice::Computer), Some(local)) = (picked.map(|saved| saved.choice), &local) {
             local.start();
         }
         Self { file, picked: Mutex::new(picked), online, local, changed: watch::channel(()).0 }
@@ -91,11 +96,12 @@ impl Recognition {
 
     fn choice(&self) -> Choice {
         let picked = *self.picked.lock().unwrap();
-        picked.unwrap_or_else(|| self.online.unpicked().into())
+        picked.map_or_else(|| self.online.unpicked().into(), |saved| saved.choice)
     }
 
     pub fn status(&self) -> RecognitionStatus {
-        RecognitionStatus { choice: self.choice(), model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
+        let online = self.picked.lock().unwrap().and_then(|saved| saved.online).unwrap_or_else(|| self.online.unpicked().into());
+        RecognitionStatus { choice: self.choice(), online, model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
     }
 
     /// Changes when the choice does; the models have a channel of their own.
@@ -113,11 +119,13 @@ impl Recognition {
             return Err(std::io::Error::other("no directory to keep the choice and the models in"));
         };
         let mut picked = self.picked.lock().unwrap();
+        let online = choice.way().map(Choice::from).or_else(|| picked.and_then(|saved| saved.online));
+        let next = Saved { choice, online };
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(file, serde_json::to_string(&Saved { choice }).expect("serializes"))?;
-        *picked = Some(choice);
+        std::fs::write(file, serde_json::to_string(&next).expect("serializes"))?;
+        *picked = Some(next);
         match choice {
             Choice::Computer => local.start(),
             _ => local.stop(),
@@ -145,10 +153,10 @@ impl Recognizer for Recognition {
     }
 }
 
-fn load(path: &Path) -> Option<Choice> {
+fn load(path: &Path) -> Option<Saved> {
     let text = std::fs::read_to_string(path).ok()?;
     match serde_json::from_str::<Saved>(&text) {
-        Ok(saved) => Some(saved.choice),
+        Ok(saved) => Some(saved),
         Err(_) => {
             warn!(path = %path.display(), "the speech recognition choice can't be read; using what is set up online");
             None
@@ -220,7 +228,7 @@ mod tests {
         assert!(recognition.recognize(b"").is_err());
 
         let again = new();
-        assert_eq!(again.status().choice, Choice::Computer, "it outlives the daemon");
+        assert_eq!((again.status().choice, again.status().online), (Choice::Computer, Choice::Groq), "it outlives the daemon, and so does the way online to go back to");
         again.choose(Choice::Service).unwrap();
         assert_eq!((again.status().choice, again.refusal(), again.status().model), (Choice::Service, None, ModelStatus::default()));
         std::fs::write(dir.join(FILE), "nonsense").unwrap();

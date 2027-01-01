@@ -491,16 +491,15 @@
 "Couldn't save the server: %@" = "保存服务失败：%@";
 "Model" = "模型";
 
-/* Speech recognition: the ways to pick from, and what each needs */
-"What turns your voice commands into text. Your recordings go only to the one you pick." = "把语音指令识别成文字。录音只发给你选的这一种。";
-"VibeBuddy's service" = "VibeBuddy 的服务";
+/* Speech recognition and spoken replies: online or this computer, and what each service needs */
+"Online" = "在线";
+"Service" = "服务";
+"Uses your voice credit." = "使用你的语音额度。";
+"Sign in above to use it." = "请先在上面登录。";
+"Groq key, from console.groq.com" = "Groq 密钥（在 console.groq.com 申请）";
+"A server that works like OpenAI's" = "兼容 OpenAI 接口的服务";
+"No key and no sign-in, and your recordings stay here. Downloads about 77 MB once." = "不用密钥，不用登录，录音只留在这台电脑上。第一次使用要下载约 77 MB。";
 "Your own server" = "自己的服务";
-"VibeBuddy's voice service recognizes your speech and uses your voice credit." = "由 VibeBuddy 的语音服务识别，用的是你的语音额度。";
-"It needs this computer signed in. Sign in above." = "这台电脑要先登录才能用。请在上面登录。";
-"Your recordings go straight to Groq with your own key, from console.groq.com, billed to your account there. You don't need to sign in." = "用你自己的 Groq 密钥（在 console.groq.com 申请）。录音直接发给 Groq，费用记在你在那里的账户上，不用登录。";
-"Any speech recognition service that works like OpenAI's, or one running on this computer." = "任何兼容 OpenAI 接口的语音识别服务，或者这台电脑上运行的服务。";
-"Speech recognition server" = "语音识别服务";
-"It needs no key and no sign-in, and your recordings stay here. It downloads about 77 MB once, and understands Chinese and English." = "不用密钥，也不用登录，录音只留在这台电脑上。第一次使用要下载约 77 MB，能识别中文和英文。";
 "The speech recognition you picked isn't set up. Set it up, or pick another, under Speech recognition on the General page." = "你选的语音识别还没设置好。请在通用页的“语音识别”里设置，或者换一种。";
 "Speech recognition" = "语音识别";
 "On this computer" = "本机";
@@ -510,17 +509,13 @@
 "Couldn't change speech recognition: %@" = "切换语音识别失败：%@";
 "Ready" = "已就绪";
 
-/* Spoken replies: the ways to pick from, and what each needs */
+/* Spoken replies */
+"No key yet, so replies stay text." = "还没有密钥，所以回复只显示文字。";
+"No key, and the text of your replies stays here. Downloads about 7 MB once." = "不用密钥，回复的文字只留在这台电脑上。第一次使用要下载约 7 MB。";
+"Making a character of your own can use these. Spoken replies don't use them now." = "制作自己的角色时可以用，语音回复现在不用它们。";
 "Spoken replies" = "语音回复";
-"What speaks the buddy's replies to your voice commands. Their text goes only to the one you pick. The character's announcements don't change." = "把小助手对语音指令的回复念出来。回复的文字只发给你选的这一种。角色的播报不受影响。";
 "The character's voice" = "角色的声音";
-"Each reply goes straight to the provider of the character's voice with your own key, billed to your account there. You don't need to sign in." = "用你自己的密钥。回复直接发给角色声音的服务商，费用记在你在那里的账户上，不用登录。";
-"You have no key yet, so replies stay text. Set one, or pick On this computer, which needs none." = "还没有密钥，所以回复只显示文字。请填一个密钥，或者选“本机”，不用密钥。";
-"Any speech service that works like OpenAI's, or one running on this computer. Replies use a voice of its own, not the character's." = "任何兼容 OpenAI 接口的语音合成服务，或者这台电脑上运行的服务。回复用这个服务的声音，不用角色的声音。";
-"Speech server" = "语音合成服务";
-"It needs no key, and the text of your replies stays here. Replies use the voice you pick below, not the character's. It downloads about 7 MB once." = "不用密钥，回复的文字只留在这台电脑上。回复用你在下面选的声音，不用角色的声音。第一次使用要下载约 7 MB。";
 "Keys for making characters" = "制作角色用的密钥";
-"Making a character of your own can use these keys. Spoken replies don't use them while another way is picked above." = "制作自己的角色时可以用这些密钥。上面选了别的方式时，语音回复不用它们。";
 "Suqing (female)" = "苏晴（女声）";
 "Linxi (female)" = "林溪（女声）";
 "Luchuan (male)" = "陆川（男声）";

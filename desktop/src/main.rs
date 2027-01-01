@@ -282,14 +282,14 @@ enum Message {
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
     /// What hears voice commands: `service`, `groq`, `server` or `computer`.
-    PickRecognition(&'static str),
+    PickRecognition(String),
     RecognitionPicked(Result<(), String>),
     SpeechServerDraft(client::SpeechServer, client::SpeechServerDraft),
     SaveSpeechServer(client::SpeechServer),
     ClearSpeechServer(client::SpeechServer),
     SpeechServerSaved(client::SpeechServer, Result<(), String>),
     /// What speaks the replies: `character`, `server` or `computer`.
-    PickReplyWay(&'static str),
+    PickReplyWay(String),
     /// Which of this computer's voices.
     PickReplyVoice(String),
     ReplyVoiceSaved(Result<(), String>),

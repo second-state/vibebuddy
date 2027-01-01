@@ -14,7 +14,7 @@ impl crate::App {
     // MARK: Account
 
     /// At the top of the General page: who is signed in, the plan and the voice credit, then speech recognition and spoken replies: for each
-    /// the ways to pick from, and below only what the picked one needs.
+    /// Online or this computer, and below only what the picked one needs.
     pub(super) fn kk_account(&self) -> Element<'_, Message> {
         let title = |label: String| container(text(label).font(bold()).size(15).color(theme::INK)).padding(Padding::ZERO.left(4));
         let mut page = column![title(tr("Account", &[])), rows(self.kk_account_rows())].spacing(14);
@@ -26,7 +26,7 @@ impl crate::App {
             page = page.push(title(tr("Spoken replies", &[]))).push(self.kk_replies(reply, keys));
             // The Character's card has these otherwise.
             if reply.way != "character" {
-                let note = note(tr("Making a character of your own can use these keys. Spoken replies don't use them while another way is picked above.", &[]));
+                let note = note(tr("Making a character of your own can use these. Spoken replies don't use them now.", &[]));
                 page = page.push(title(tr("Keys for making characters", &[]))).push(rows(std::iter::once(line(note)).chain(self.kk_character_keys(keys))));
             }
         }
@@ -108,48 +108,39 @@ impl crate::App {
         items
     }
 
-    /// What hears voice commands: four ways, and what the picked one needs.
+    /// What hears voice commands: a service online, with what it needs, or this computer.
     fn kk_recognition(&self, recognition: &status::Recognition, keys: &status::VoiceKeys, account: &status::Account) -> Element<'_, Message> {
         let picked = recognition.choice.as_str();
-        let ways = [
+        let mut items = vec![line(place_row(picked == "computer", &recognition.online, &recognition.model, Message::PickRecognition))];
+        items.push(divider());
+        if picked == "computer" {
+            items.push(line(note(tr("No key and no sign-in, and your recordings stay here. Downloads about 77 MB once.", &[]))));
+            if recognition.model.state == "failed" {
+                items.push(divider());
+                items.push(line(failed_row(tr("Speech recognition isn't ready: %@", &[&recognition.model.problem.as_deref().unwrap_or("—")]), Message::PickRecognition("computer".to_owned()))));
+            }
+            return rows(items).into();
+        }
+        let services = [
             // Left out of a build without our service, unless it is what is used.
-            (account.available || picked == "service").then(|| ("service", tr("VibeBuddy's service", &[]))),
+            (account.available || picked == "service").then(|| ("service", "VibeBuddy".to_owned())),
             Some(("groq", "Groq".to_owned())),
             Some(("server", tr("Your own server", &[]))),
-            Some(("computer", tr("On this computer", &[]))),
         ];
-        let mut items = vec![line(note(tr("What turns your voice commands into text. Your recordings go only to the one you pick.", &[])))];
-        items.push(divider());
-        items.push(line(ways_row(ways.into_iter().flatten(), picked, Message::PickRecognition)));
+        items.push(line(services_row(services.into_iter().flatten(), picked, Message::PickRecognition)));
         items.push(divider());
         match picked {
-            "service" => {
-                items.push(line(note(tr("VibeBuddy's voice service recognizes your speech and uses your voice credit.", &[]))));
-                if !account.signed_in {
-                    items.push(divider());
-                    items.push(line(warning(tr("It needs this computer signed in. Sign in above.", &[]))));
-                }
-            }
+            "service" if account.signed_in => items.push(line(note(tr("Uses your voice credit.", &[])))),
+            "service" => items.push(line(warning(tr("Sign in above to use it.", &[])))),
             "groq" => {
-                items.push(line(note(tr("Your recordings go straight to Groq with your own key, from console.groq.com, billed to your account there. You don't need to sign in.", &[]))));
                 if let Some(groq) = &keys.groq {
-                    items.push(divider());
-                    items.push(self.kk_own_key(client::KeyProvider::Groq, "Groq".to_owned(), groq, tr("Groq refused your own key. Voice commands stop until you set another one.", &[])));
+                    items.push(self.kk_own_key(client::KeyProvider::Groq, tr("Groq key, from console.groq.com", &[]), groq, tr("Groq refused your own key. Voice commands stop until you set another one.", &[])));
                 }
             }
             "server" => {
-                items.push(line(note(tr("Any speech recognition service that works like OpenAI's, or one running on this computer.", &[]))));
                 if let Some(server) = &keys.recognition {
-                    items.push(divider());
                     let refused = tr("This server refused the key. Voice commands fail until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("Speech recognition server", &[]), server, refused));
-                }
-            }
-            "computer" => {
-                items.push(line(model_row(tr("It needs no key and no sign-in, and your recordings stay here. It downloads about 77 MB once, and understands Chinese and English.", &[]), &recognition.model)));
-                if recognition.model.state == "failed" {
-                    items.push(divider());
-                    items.push(line(failed_row(tr("Speech recognition isn't ready: %@", &[&recognition.model.problem.as_deref().unwrap_or("—")]), Message::PickRecognition("computer"))));
+                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("A server that works like OpenAI's", &[]), server, refused));
                 }
             }
             // One newer than this App.
@@ -158,50 +149,44 @@ impl crate::App {
         rows(items).into()
     }
 
-    /// What speaks the replies: the ways to pick from, and what the picked one needs.
+    /// What speaks the replies: a service online, with what it needs, or this computer.
     fn kk_replies(&self, reply: &status::ReplyVoice, keys: &status::VoiceKeys) -> Element<'_, Message> {
-        let ways = [
-            ("character", tr("The character's voice", &[])),
-            ("server", tr("Your own server", &[])),
-            ("computer", tr("On this computer", &[])),
-        ];
-        let mut items = vec![line(note(tr("What speaks the buddy's replies to your voice commands. Their text goes only to the one you pick. The character's announcements don't change.", &[])))];
+        let mut items = vec![line(place_row(reply.way == "computer", &reply.online, &reply.model, Message::PickReplyWay))];
         items.push(divider());
-        items.push(line(ways_row(ways, &reply.way, Message::PickReplyWay)));
-        items.push(divider());
+        if reply.way == "computer" {
+            items.push(line(note(tr("No key, and the text of your replies stays here. Downloads about 7 MB once.", &[]))));
+            items.push(divider());
+            let mut voices = row![text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
+            for voice in &reply.voices {
+                let fill = if *voice == reply.voice { Fill::Sun } else { Fill::Paper };
+                voices = voices.push(pill(reply_voice_name(voice), fill, Some(Message::PickReplyVoice(voice.clone()))));
+            }
+            items.push(line(voices));
+            if reply.model.state == "failed" {
+                items.push(divider());
+                items.push(line(failed_row(tr("The voice isn't ready, so replies stay text: %@", &[&reply.model.problem.as_deref().unwrap_or("—")]), Message::PickReplyWay("computer".to_owned()))));
+            }
+            return rows(items).into();
+        }
+        let services = [("character", tr("The character's voice", &[])), ("server", tr("Your own server", &[]))];
+        items.push(line(services_row(services, &reply.way, Message::PickReplyWay)));
         match reply.way.as_str() {
             "character" => {
-                items.push(line(note(tr("Each reply goes straight to the provider of the character's voice with your own key, billed to your account there. You don't need to sign in.", &[]))));
+                items.extend(self.kk_character_keys(keys));
                 if !keys.elevenlabs.set && !keys.volc.set {
                     items.push(divider());
-                    items.push(line(warning(tr("You have no key yet, so replies stay text. Set one, or pick On this computer, which needs none.", &[]))));
+                    items.push(line(warning(tr("No key yet, so replies stay text.", &[]))));
                 }
-                items.extend(self.kk_character_keys(keys));
             }
             "server" => {
-                items.push(line(note(tr("Any speech service that works like OpenAI's, or one running on this computer. Replies use a voice of its own, not the character's.", &[]))));
                 if let Some(server) = &keys.synthesis {
                     items.push(divider());
                     let refused = tr("This server refused the key. Replies stay silent until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("Speech server", &[]), server, refused));
-                }
-            }
-            "computer" => {
-                items.push(line(model_row(tr("It needs no key, and the text of your replies stays here. Replies use the voice you pick below, not the character's. It downloads about 7 MB once.", &[]), &reply.model)));
-                items.push(divider());
-                let mut voices = row![text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill)].spacing(8).align_y(Alignment::Center);
-                for voice in &reply.voices {
-                    let fill = if *voice == reply.voice { Fill::Sun } else { Fill::Paper };
-                    voices = voices.push(pill(reply_voice_name(voice), fill, Some(Message::PickReplyVoice(voice.clone()))));
-                }
-                items.push(line(voices));
-                if reply.model.state == "failed" {
-                    items.push(divider());
-                    items.push(line(failed_row(tr("The voice isn't ready, so replies stay text: %@", &[&reply.model.problem.as_deref().unwrap_or("—")]), Message::PickReplyWay("computer"))));
+                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("A server that works like OpenAI's", &[]), server, refused));
                 }
             }
             // One newer than this App.
-            other => items.push(line(note(other.to_owned()))),
+            other => items.extend([divider(), line(note(other.to_owned()))]),
         }
         rows(items).into()
     }
@@ -571,15 +556,11 @@ fn line<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content).padding(Padding::from([12, 16])).width(Length::Fill).into()
 }
 
-/// The ways to pick from, each as the daemon and the user name it, with the picked one filled.
-fn ways_row(ways: impl IntoIterator<Item = (&'static str, String)>, picked: &str, pick: fn(&'static str) -> Message) -> Element<'static, Message> {
-    let pills = ways.into_iter().map(|(way, label)| pill(label, if way == picked { Fill::Sun } else { Fill::Paper }, Some(pick(way))).into());
-    row(pills).spacing(8).align_y(Alignment::Center).into()
-}
-
-/// What a model on this computer does, and how far it is.
-fn model_row(about: String, model: &status::VoiceModel) -> Element<'static, Message> {
+/// Online, which goes back to the service used last, or this computer, with how far its model is.
+fn place_row(on_computer: bool, online: &str, model: &status::VoiceModel, pick: fn(String) -> Message) -> Element<'static, Message> {
+    let fill = |picked| if picked { Fill::Sun } else { Fill::Paper };
     let state = match model.state.as_str() {
+        _ if !on_computer => None,
         "ready" => Some(tag(tr("Ready", &[]), theme::DONE_TEXT)),
         "preparing" => Some(tag(
             model.percent.map_or_else(|| tr("Getting ready…", &[]), |percent| tr("Downloading… %@", &[&format!("{percent}%")])),
@@ -587,7 +568,22 @@ fn model_row(about: String, model: &status::VoiceModel) -> Element<'static, Mess
         )),
         _ => None,
     };
-    row![container(note(about)).width(Length::Fill)].push(state).spacing(12).align_y(Alignment::Center).into()
+    row![
+        pill(tr("Online", &[]), fill(!on_computer), Some(pick(online.to_owned()))),
+        pill(tr("On this computer", &[]), fill(on_computer), Some(pick("computer".to_owned()))),
+        Space::new().width(Length::Fill),
+    ]
+    .push(state)
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The services online, each as the daemon and the user name it, with the picked one filled.
+fn services_row(services: impl IntoIterator<Item = (&'static str, String)>, picked: &str, pick: fn(String) -> Message) -> Element<'static, Message> {
+    let title = text(tr("Service", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+    let pills = services.into_iter().map(|(way, label)| pill(label, if way == picked { Fill::Sun } else { Fill::Paper }, Some(pick(way.to_owned()))).into());
+    row![title].extend(pills).spacing(8).align_y(Alignment::Center).into()
 }
 
 /// What is missing before the picked way works. Not a tag: its pixel font makes an address hard to read.
