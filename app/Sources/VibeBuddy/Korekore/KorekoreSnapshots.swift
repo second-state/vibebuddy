@@ -23,6 +23,7 @@ enum KorekoreSnapshots {
      "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
        "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
      "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false}},
+     "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
      "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                   {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
      "activities":[{"agent":"claude-code","title":"CC:Add Chinese to the box","state":"working"},

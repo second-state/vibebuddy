@@ -29,9 +29,12 @@ def dependency_notices(manifest, target):
                 continue
             packages[crate["id"]] = crate
             name, version = crate["name"], crate["version"]
-            lines.append(f"  {name} {version}: https://crates.io/api/v1/crates/{name}/{version}/download")
+            git = crate["source"].startswith("git+")
+            where = crate["source"].removeprefix("git+") if git else f"https://crates.io/api/v1/crates/{name}/{version}/download"
+            lines.append(f"  {name} {version}: {where}")
         lines.extend(["", license["text"], ""])
     # NOTICE files can contain attribution beyond the license text itself.
+    checkouts = set()
     for crate in sorted(packages.values(), key=lambda c: (c["name"], c["version"])):
         source = Path(crate["manifest_path"]).parent
         if crate["name"] == "libsqlite3-sys":
@@ -42,6 +45,12 @@ def dependency_notices(manifest, target):
             if notice.is_file() and notice.name.upper().startswith("NOTICE"):
                 lines.extend([f"{crate['name']} {crate['version']} — {notice.relative_to(source)}",
                               notice.read_text(), ""])
+        # A git dependency is a crate inside a checkout, whose own NOTICE is at its root.
+        checkout = next((parent for parent in source.parents if (parent / ".git").exists() or (parent / ".cargo-ok").exists()), None)
+        if crate["source"].startswith("git+") and checkout and checkout not in checkouts:
+            checkouts.add(checkout)
+            for notice in sorted(checkout.glob("NOTICE*")):
+                lines.extend([f"{crate['source'].removeprefix('git+')} — {notice.name}", notice.read_text(), ""])
     return "\n".join(lines)
 
 
