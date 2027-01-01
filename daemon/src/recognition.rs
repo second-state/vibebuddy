@@ -1,7 +1,7 @@
-//! Which speech recognition hears voice commands: online ([`crate::speech`]: the user's own server, else Groq with
-//! their key, else our voice service), or on this computer ([`crate::local_speech`]). The user picks in the App; online unless they do. What
-//! they pick is the only one used: a recording meant to stay on the computer never goes online because the models
-//! aren't ready.
+//! Which speech recognition hears voice commands: one of the ways online ([`crate::speech`]: our voice service, Groq
+//! with the user's own key, or the user's own server), or this computer ([`crate::local_speech`]). The user picks in
+//! the App; until they do, it is the way online that is set up. What they pick is the only one used: a recording meant
+//! to stay on the computer never goes online because the models aren't ready.
 //!
 //! Kept in `recognition.json` in the config directory, a file of its own because `PUT /v1/config` replaces the whole
 //! config, and an App that doesn't know the choice would undo it.
@@ -15,27 +15,54 @@ use tokio::sync::watch;
 use tracing::warn;
 
 use crate::local_speech::{self, LocalRecognizer, ModelStatus};
-use crate::speech::{RecognitionError, Recognizer, Transcript};
+use crate::speech::{self, RecognitionError, Recognizer, Transcript, Way};
 
 const FILE: &str = "recognition.json";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Choice {
-    #[default]
-    Online,
+    /// Our voice service.
+    Service,
+    /// Groq, with the user's own key.
+    Groq,
+    /// The user's own server.
+    Server,
+    /// The models on this computer.
     Computer,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+impl From<Way> for Choice {
+    fn from(way: Way) -> Self {
+        match way {
+            Way::Service => Self::Service,
+            Way::Groq => Self::Groq,
+            Way::Server => Self::Server,
+        }
+    }
+}
+
+impl Choice {
+    /// None for this computer.
+    fn way(self) -> Option<Way> {
+        match self {
+            Self::Service => Some(Way::Service),
+            Self::Groq => Some(Way::Groq),
+            Self::Server => Some(Way::Server),
+            Self::Computer => None,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 struct Saved {
-    #[serde(default)]
     choice: Choice,
 }
 
 /// In `/v1/status`, and the answer to `PUT /v1/recognition`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RecognitionStatus {
+    /// What is used now, whether the user picked it or not.
     pub choice: Choice,
     /// The models on this computer.
     pub model: ModelStatus,
@@ -44,25 +71,31 @@ pub struct RecognitionStatus {
 pub struct Recognition {
     /// None without a config directory, and in tests unless one sets it; then the choice can't be changed.
     file: Option<PathBuf>,
-    choice: Mutex<Choice>,
-    online: Arc<dyn Recognizer>,
+    /// None until the user picks.
+    picked: Mutex<Option<Choice>>,
+    online: Arc<speech::Recognition>,
     local: Option<Arc<LocalRecognizer>>,
     changed: watch::Sender<()>,
 }
 
 impl Recognition {
     /// Starts preparing the models if they are what the user picked.
-    pub fn new(config_dir: Option<&Path>, online: Arc<dyn Recognizer>, local: Option<Arc<LocalRecognizer>>) -> Self {
+    pub fn new(config_dir: Option<&Path>, online: Arc<speech::Recognition>, local: Option<Arc<LocalRecognizer>>) -> Self {
         let file = config_dir.map(|dir| dir.join(FILE));
-        let choice = file.as_deref().map(load).unwrap_or_default();
-        if let (Choice::Computer, Some(local)) = (choice, &local) {
+        let picked = file.as_deref().and_then(load);
+        if let (Some(Choice::Computer), Some(local)) = (picked, &local) {
             local.start();
         }
-        Self { file, choice: Mutex::new(choice), online, local, changed: watch::channel(()).0 }
+        Self { file, picked: Mutex::new(picked), online, local, changed: watch::channel(()).0 }
+    }
+
+    fn choice(&self) -> Choice {
+        let picked = *self.picked.lock().unwrap();
+        picked.unwrap_or_else(|| self.online.unpicked().into())
     }
 
     pub fn status(&self) -> RecognitionStatus {
-        RecognitionStatus { choice: *self.choice.lock().unwrap(), model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
+        RecognitionStatus { choice: self.choice(), model: self.local.as_ref().map(|local| local.status()).unwrap_or_default() }
     }
 
     /// Changes when the choice does; the models have a channel of their own.
@@ -79,45 +112,48 @@ impl Recognition {
         let (Some(file), Some(local)) = (&self.file, &self.local) else {
             return Err(std::io::Error::other("no directory to keep the choice and the models in"));
         };
-        let mut current = self.choice.lock().unwrap();
+        let mut picked = self.picked.lock().unwrap();
         if let Some(parent) = file.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(file, serde_json::to_string(&Saved { choice }).expect("serializes"))?;
-        *current = choice;
+        *picked = Some(choice);
         match choice {
             Choice::Computer => local.start(),
-            Choice::Online => local.stop(),
+            _ => local.stop(),
         }
         self.changed.send_replace(());
         Ok(())
-    }
-
-    fn picked(&self) -> Result<Arc<dyn Recognizer>, RecognitionError> {
-        match (*self.choice.lock().unwrap(), &self.local) {
-            (Choice::Online, _) => Ok(self.online.clone()),
-            (Choice::Computer, Some(local)) => Ok(local.clone()),
-            (Choice::Computer, None) => Err("no directory for the speech recognition models".to_owned().into()),
-        }
     }
 }
 
 impl Recognizer for Recognition {
     fn recognize(&self, wav: &[u8]) -> Result<Transcript, RecognitionError> {
-        self.picked()?.recognize(wav)
+        match (self.choice().way(), &self.local) {
+            (Some(way), _) => self.online.recognize_by(way, wav),
+            (None, Some(local)) => local.recognize(wav),
+            (None, None) => Err("no directory for the speech recognition models".to_owned().into()),
+        }
     }
 
     fn refusal(&self) -> Option<&'static str> {
-        self.picked().map_or(Some("not_ready"), |picked| picked.refusal())
+        match (self.choice().way(), &self.local) {
+            (Some(way), _) => self.online.refusal_by(way),
+            (None, Some(local)) => local.refusal(),
+            (None, None) => Some("not_ready"),
+        }
     }
 }
 
-fn load(path: &Path) -> Choice {
-    let Ok(text) = std::fs::read_to_string(path) else { return Choice::default() };
-    serde_json::from_str::<Saved>(&text).unwrap_or_else(|_| {
-        warn!(path = %path.display(), "the speech recognition choice can't be read; using online");
-        Saved::default()
-    }).choice
+fn load(path: &Path) -> Option<Choice> {
+    let text = std::fs::read_to_string(path).ok()?;
+    match serde_json::from_str::<Saved>(&text) {
+        Ok(saved) => Some(saved.choice),
+        Err(_) => {
+            warn!(path = %path.display(), "the speech recognition choice can't be read; using what is set up online");
+            None
+        }
+    }
 }
 
 /// `vibebuddyd transcribe [--compare] <file.wav>...`: prints what is heard on this computer in each file, and with
@@ -151,35 +187,45 @@ pub fn transcribe(arguments: &[String], online: impl FnOnce() -> Arc<dyn Recogni
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Online;
-    impl Recognizer for Online {
-        fn recognize(&self, _: &[u8]) -> Result<Transcript, RecognitionError> {
-            Ok(Transcript { text: "online".to_owned(), language: None })
-        }
-    }
+    use crate::voice_keys::{Provider, Service, VoiceKeys};
 
     #[test]
-    fn the_choice_is_kept_and_a_recording_never_goes_online_once_the_computer_is_picked() {
+    fn the_choice_is_kept_and_only_what_is_picked_is_used() {
         let dir = crate::voice_keys::tests::scratch("recognition");
         // Not a directory, so the models can't be prepared.
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("models"), "").unwrap();
-        let local = || Some(Arc::new(LocalRecognizer::new(dir.join("models"), Box::new(Vec::new)).at("http://127.0.0.1:9")));
-        let recognition = Recognition::new(Some(&dir), Arc::new(Online), local());
-        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Online, None));
-        assert_eq!(recognition.recognize(b"").unwrap().text, "online");
+        let keys = Arc::new(VoiceKeys::new(Some(&dir)));
+        let account = Arc::new(crate::account::signed_in_for_tests(&dir, "tok_test"));
+        let new = || {
+            let local = LocalRecognizer::new(dir.join("models"), Box::new(Vec::new)).at("http://127.0.0.1:9");
+            Recognition::new(Some(&dir), speech::new(account.clone(), keys.clone()), Some(Arc::new(local)))
+        };
+        // Until the user picks, what is set up.
+        let recognition = new();
+        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Service, None));
+        keys.set(&[(Provider::Groq, Some("gsk_test".to_owned()))]).unwrap();
+        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Groq, None));
+        let server = crate::voice_keys::tests::endpoint("http://127.0.0.1:9/v1", None, None);
+        keys.change(&[], &[(Service::Recognition, Some(server))]).unwrap();
+        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Server, None));
+
+        // Picked, that one only: with a server and a signed-in account, Groq without a key asks for one.
+        recognition.choose(Choice::Groq).unwrap();
+        keys.set(&[(Provider::Groq, None)]).unwrap();
+        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Groq, Some("own_key")));
+        assert_eq!(recognition.recognize(b"").unwrap_err().reason, "own_key");
         recognition.choose(Choice::Computer).unwrap();
         assert_eq!(recognition.refusal(), Some("not_ready"));
         assert!(recognition.recognize(b"").is_err());
 
-        let again = Recognition::new(Some(&dir), Arc::new(Online), local());
+        let again = new();
         assert_eq!(again.status().choice, Choice::Computer, "it outlives the daemon");
-        again.choose(Choice::Online).unwrap();
-        assert_eq!((again.refusal(), again.status().model), (None, ModelStatus::default()));
+        again.choose(Choice::Service).unwrap();
+        assert_eq!((again.status().choice, again.refusal(), again.status().model), (Choice::Service, None, ModelStatus::default()));
         std::fs::write(dir.join(FILE), "nonsense").unwrap();
-        assert_eq!(Recognition::new(Some(&dir), Arc::new(Online), local()).status().choice, Choice::Online);
-        assert!(Recognition::new(None, Arc::new(Online), None).choose(Choice::Computer).is_err());
+        assert_eq!(new().status().choice, Choice::Server);
+        assert!(Recognition::new(None, speech::new(account.clone(), keys.clone()), None).choose(Choice::Computer).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
