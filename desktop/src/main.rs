@@ -281,6 +281,11 @@ enum Message {
     ClearOwnKey(client::KeyProvider),
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
+    /// This computer speaks the replies, or the Character's voice does.
+    SpeakOnComputer(bool),
+    /// Which of this computer's voices.
+    PickReplyVoice(String),
+    ReplyVoiceSaved(Result<(), String>),
     Done(Result<(), String>),
     Quit,
     /// A section picked in the korekore UI's sidebar (ADR-0021).
@@ -1526,6 +1531,13 @@ impl App {
                 Ok(()) => self.own_key_drafts[provider as usize].clear(),
                 Err(error) => self.notice = Some(Err(tr("Couldn't save your own key: %@", &[&error]))),
             },
+            Message::SpeakOnComputer(on) => return Task::perform(client::set_reply_voice_on(on), Message::ReplyVoiceSaved),
+            Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
+            Message::ReplyVoiceSaved(result) => {
+                if let Err(error) = result {
+                    self.notice = Some(Err(tr("Couldn't change the voice for replies: %@", &[&error])));
+                }
+            }
             Message::Done(result) => {
                 // The box answers a volume change through the status stream; drop the dragged value then.
                 self.volume = None;

@@ -225,6 +225,20 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
+    /// Has this computer speak the replies, whose model's download this starts, or the Character's voice again; or
+    /// picks which of this computer's voices does. What is nil stays.
+    func setReplyVoice(on: Bool? = nil, voice: String? = nil) async throws {
+        var change: [String: Any] = [:]
+        if let on { change["on"] = on }
+        if let voice { change["voice"] = voice }
+        let body = try JSONSerialization.data(withJSONObject: change)
+        var request = request("/v1/reply-voice", method: "PUT", body: body, contentType: "application/json")
+        request.timeoutInterval = 10
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
+    }
+
     /// The voices a made Character can speak with.
     func characterVoices() async throws -> [CharacterVoice] {
         try await get("/v1/voices")

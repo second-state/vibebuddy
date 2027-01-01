@@ -107,6 +107,9 @@ do {
     """.utf8))
     check(account == AccountStatus(available: true, signedIn: true, githubID: 583231, githubLogin: "octocat"), "account decodes")
     check(status.voiceKeys == nil, "an older daemon: no own keys")
+    check(status.replyVoice == nil, "an older daemon: only the Character's voice")
+    let reply = try StatusCoding.decoder().decode(ReplyVoiceStatus.self, from: Data(#"{"on":true,"voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#.utf8))
+    check(reply == ReplyVoiceStatus(on: true, voice: "linxi", voices: ["suqing", "linxi"], model: .init(state: "preparing", percent: 42)), "a voice on this computer decodes")
     let keys = try StatusCoding.decoder().decode(VoiceKeysStatus.self, from: Data("""
     {"elevenlabs":{"set":true,"refused":true},"volc":{"set":false,"refused":false}}
     """.utf8))

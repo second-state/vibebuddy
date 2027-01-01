@@ -4,7 +4,7 @@
 use iced::widget::{Space, button, column, container, image, row, text};
 use iced::{Alignment, Border, Element, Length, Padding};
 
-use super::controls::{Fill, bar, bold, card, card_with, divider, field, heading, note, picker, pill, rows, small, tag, trash_pill};
+use super::controls::{Fill, bar, bold, card, card_with, divider, field, heading, note, picker, pill, regular, rows, small, switch, tag, trash_pill};
 use super::theme;
 use crate::i18n::tr;
 use crate::status;
@@ -17,7 +17,9 @@ impl crate::App {
     pub(super) fn kk_account(&self) -> Element<'_, Message> {
         let title = |label: String| container(text(label).font(bold()).size(15).color(theme::INK)).padding(Padding::ZERO.left(4));
         let keys = self.status.as_ref().and_then(|status| status.voice_keys.as_ref()).map(|keys| column![title(tr("Your own keys", &[])), self.kk_own_keys(keys)].spacing(14));
-        column![title(tr("Account", &[])), rows(self.kk_account_rows())].push(keys).spacing(14).into()
+        let reply = self.status.as_ref().and_then(|status| status.reply_voice.as_ref());
+        let reply = reply.map(|reply| column![title(tr("Voice for spoken replies", &[])), self.kk_reply_voice(reply)].spacing(14));
+        column![title(tr("Account", &[])), rows(self.kk_account_rows())].push(keys).push(reply).spacing(14).into()
     }
 
     fn kk_account_rows(&self) -> Vec<Element<'_, Message>> {
@@ -127,6 +129,52 @@ impl crate::App {
             );
             items.push(divider());
             items.push(self.kk_own_key(client::KeyProvider::Groq, "Groq".to_owned(), groq, tr("Groq refused your own key. Voice commands stop until you set another one.", &[])));
+        }
+        rows(items).into()
+    }
+
+    /// Whether this computer speaks the replies, in which voice, and how far its model is.
+    fn kk_reply_voice(&self, reply: &status::ReplyVoice) -> Element<'_, Message> {
+        let line = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding(Padding::from([12, 16])).width(Length::Fill).into() };
+        let keyless = self.status.as_ref().and_then(|status| status.voice_keys.as_ref()).is_some_and(|keys| !keys.elevenlabs.set && !keys.volc.set);
+        let about = column![
+            text(tr("Speak replies on this computer", &[])).font(bold()).size(14).color(theme::INK),
+            small(tr("With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change.", &[])),
+        ]
+        .push((keyless && !reply.on).then(|| small(tr("You have no key for spoken replies, so they stay text. Turn this on to hear them.", &[]))))
+        .spacing(4)
+        .width(Length::Fill);
+        let mut items = vec![line(row![about, switch(reply.on, Some(Message::SpeakOnComputer(!reply.on)))].spacing(12).align_y(Alignment::Center).into())];
+        if !reply.on {
+            return rows(items).into();
+        }
+        let mut voices = row![].spacing(8).align_y(Alignment::Center);
+        for voice in &reply.voices {
+            let fill = if *voice == reply.voice { Fill::Sun } else { Fill::Paper };
+            voices = voices.push(pill(reply_voice_name(voice), fill, Some(Message::PickReplyVoice(voice.clone()))));
+        }
+        let model = &reply.model;
+        let state = match model.state.as_str() {
+            "ready" => Some(tag(tr("Ready", &[]), theme::DONE_TEXT)),
+            "preparing" => Some(tag(
+                model.percent.map_or_else(|| tr("Getting ready…", &[]), |percent| tr("Downloading… %@", &[&format!("{percent}%")])),
+                theme::WAIT_TEXT,
+            )),
+            _ => None,
+        };
+        items.push(divider());
+        items.push(line(voices.push(Space::new().width(Length::Fill)).push(state).into()));
+        if model.state == "failed" {
+            items.push(divider());
+            items.push(line(
+                row![
+                    text(tr("The voice isn't ready, so replies stay text: %@", &[&model.problem.as_deref().unwrap_or("—")])).font(regular()).size(13).color(theme::KORE_PINK_TEXT).width(Length::Fill),
+                    pill(tr("Try again", &[]), Fill::Paper, Some(Message::SpeakOnComputer(true))),
+                ]
+                .spacing(10)
+                .align_y(Alignment::Center)
+                .into(),
+            ));
         }
         rows(items).into()
     }
@@ -433,5 +481,15 @@ impl crate::App {
         )
         .spacing(10)
         .into()
+    }
+}
+
+/// One of this computer's voices, as the user reads it; one newer than this App by its id.
+fn reply_voice_name(voice: &str) -> String {
+    match voice {
+        "suqing" => tr("Suqing (female)", &[]),
+        "linxi" => tr("Linxi (female)", &[]),
+        "luchuan" => tr("Luchuan (male)", &[]),
+        other => other.to_owned(),
     }
 }
