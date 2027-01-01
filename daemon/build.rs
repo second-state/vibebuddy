@@ -10,6 +10,23 @@ fn main() {
         println!("cargo:rerun-if-changed={}", path.display());
     }
     println!("cargo:rustc-env=VIBEBUDDY_BUILD={}", describe());
+    link_clang_runtime();
+}
+
+/// On an Intel Mac, LAME asks clang's runtime which vector instructions the processor has (`__cpu_model`).
+/// Rust links without that library, so it is named here; otherwise the daemon doesn't link.
+fn link_clang_runtime() {
+    if std::env::var("TARGET").as_deref() != Ok("x86_64-apple-darwin") {
+        return;
+    }
+    let output = Command::new("xcrun")
+        .args(["clang", "--print-resource-dir"])
+        .output()
+        .expect("xcrun is needed to find clang's runtime library");
+    assert!(output.status.success(), "clang didn't say where its runtime library is");
+    let resources = String::from_utf8(output.stdout).expect("the path of clang's resources is text");
+    println!("cargo:rustc-link-search=native={}/lib/darwin", resources.trim());
+    println!("cargo:rustc-link-lib=static=clang_rt.osx");
 }
 
 fn describe() -> String {
