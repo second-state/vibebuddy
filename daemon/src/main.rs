@@ -11,12 +11,14 @@ mod edition;
 mod identity;
 mod lan;
 mod noise_link;
+mod recognition;
 mod relay;
 mod reply_audio;
 mod resident;
 mod reply_voice;
 mod resident_claude;
 mod link_alert;
+mod local_speech;
 mod local_voice;
 mod making;
 mod model_files;
@@ -129,6 +131,7 @@ struct AppState {
     account: Arc<account::Account>,
     /// The user's own keys for spoken replies (ADR-0023); none can be set in tests unless one sets it.
     voice_keys: Arc<voice_keys::VoiceKeys>,
+    recognition: Arc<recognition::Recognition>,
     /// The Character's voice for spoken replies, or one on this computer; can't be changed in tests unless one sets it.
     reply_voice: Arc<reply_voice::ReplyVoice>,
     /// Making a Character's line audio (ADR-0023); nothing can be made in tests unless one sets it.
@@ -152,6 +155,7 @@ impl AppState {
         let (status_changed, _) = broadcast::channel(64);
         let account = Arc::new(account::Account::new(None, None, 7331));
         let voice_keys = Arc::new(voice_keys::VoiceKeys::new(None));
+        let recognition = Arc::new(recognition::Recognition::new(None, speech::new(account.clone(), voice_keys.clone()), None));
         let reply_voice = Arc::new(reply_voice::ReplyVoice::new(None, synthesis::new(account.clone(), voice_keys.clone()), None));
         let (vibeplays, _) = vibeplay::Hub::new(None, None, None, status_changed.clone());
         Self {
@@ -179,6 +183,7 @@ impl AppState {
             edition_card: Arc::default(),
             making: Arc::new(making::Maker::new(None, None, account.clone(), voice_keys.clone(), Arc::new(own_voices::OwnVoices::new(None)))),
             account,
+            recognition,
             reply_voice,
             voice_keys,
             vibeplays,
@@ -216,6 +221,7 @@ impl AppState {
             updates,
             account: self.account.status(),
             voice_keys: self.voice_keys.status(),
+            recognition: self.recognition.status(),
             reply_voice: self.reply_voice.status(),
             making: self.making.status(),
             vibeplays: self.vibeplays.status().await,
@@ -250,6 +256,23 @@ struct ApiResponse {
 
 #[tokio::main]
 async fn main() {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    if arguments.first().is_some_and(|first| first == "transcribe") {
+        let online = || {
+            let config = config::config_dir();
+            let base = synthesis::service_base(env::var(synthesis::BASE_URL_VARIABLE).ok(), relay::release());
+            speech::new(Arc::new(account::Account::new(base, config.as_deref(), 7331)), Arc::new(voice_keys::VoiceKeys::new(config.as_deref())))
+        };
+        let done = tokio::task::spawn_blocking(move || recognition::transcribe(&arguments[1..], online)).await;
+        std::process::exit(match done {
+            Ok(Ok(())) => 0,
+            Ok(Err(error)) => {
+                eprintln!("{error}");
+                1
+            }
+            Err(_) => 1,
+        });
+    }
     let log_filter = env::var("RUST_LOG")
         .ok()
         .filter(|value| !value.trim().is_empty())
@@ -366,8 +389,13 @@ async fn main() {
         state.voice_keys.clone(),
         own_voices,
     ));
-    let recognizer = speech::new(state.account.clone(), state.voice_keys.clone());
-    state.voice = Arc::new(voice::Voice::new(Some(recognizer), state.resident.clone()).with_synthesizer(Some(state.reply_voice.clone())));
+    let local = local_speech::models_dir().map(|dir| {
+        let activities = state.activities.clone();
+        Arc::new(local_speech::LocalRecognizer::new(dir, Box::new(move || activities.blocking_lock().recent_workspaces())))
+    });
+    let online = speech::new(state.account.clone(), state.voice_keys.clone());
+    state.recognition = Arc::new(recognition::Recognition::new(config::config_dir().as_deref(), online, local));
+    state.voice = Arc::new(voice::Voice::new(Some(state.recognition.clone()), state.resident.clone()).with_synthesizer(Some(state.reply_voice.clone())));
     if let Some(resident) = state.resident.clone() {
         let wearing = wearing(&state).await;
         tokio::spawn(async move { resident.warm(&wearing).await });
@@ -405,6 +433,7 @@ async fn main() {
     }
     follow_account(&state);
     follow_voice_keys(&state);
+    follow_recognition(&state);
     follow_reply_voice(&state);
     follow_making(&state);
     // On macOS the app reports a lost link; elsewhere there is no app, so the daemon does it.
@@ -700,6 +729,26 @@ fn follow_voice_keys(state: &AppState) {
     });
 }
 
+/// Picking a recognizer, and its models getting ready or failing, change the status and whether voice works. The
+/// download's progress is only shown.
+fn follow_recognition(state: &AppState) {
+    for mut changes in [Some(state.recognition.watch()), state.recognition.watch_model()].into_iter().flatten() {
+        let follower = state.clone();
+        tokio::spawn(async move {
+            let mut told = None;
+            while changes.changed().await.is_ok() {
+                follower.notify_status();
+                let status = follower.recognition.status();
+                let now = Some((status.choice, status.model.state));
+                if told != now {
+                    told = now;
+                    offer_voice_again(&follower).await;
+                }
+            }
+        });
+    }
+}
+
 /// The status shows the voice picked for replies, and how far its model is.
 fn follow_reply_voice(state: &AppState) {
     for mut changes in [Some(state.reply_voice.watch()), state.reply_voice.watch_model()].into_iter().flatten() {
@@ -924,6 +973,7 @@ fn app(state: AppState) -> Router {
         .route("/v1/resident/brain", axum::routing::put(put_resident_brain))
         .route("/v1/resident/anthropic-key", axum::routing::put(put_anthropic_key).delete(delete_anthropic_key))
         .route("/v1/voice-keys", axum::routing::put(put_voice_keys))
+        .route("/v1/recognition", axum::routing::put(put_recognition))
         .route("/v1/reply-voice", axum::routing::put(put_reply_voice))
         .route("/v1/voices", get(get_voices).post(post_voice))
         .route("/v1/voices/elevenlabs", get(get_elevenlabs_voices))
@@ -2240,6 +2290,22 @@ async fn put_voice_keys(State(state): State<AppState>, Json(request): Json<serde
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse { accepted: false, message: error.to_string() })).into_response();
     }
     Json(state.voice_keys.status()).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct RecognitionRequest {
+    choice: recognition::Choice,
+}
+
+/// Picks what hears voice commands (recognition.rs). Picking `computer` starts the download of its models; how far it
+/// is comes with the status.
+async fn put_recognition(State(state): State<AppState>, Json(request): Json<RecognitionRequest>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if let Err(error) = state.recognition.choose(request.choice) {
+        warn!(%error, "failed to save the speech recognition choice");
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiResponse { accepted: false, message: error.to_string() })).into_response();
+    }
+    Json(state.recognition.status()).into_response()
 }
 
 #[derive(serde::Deserialize)]

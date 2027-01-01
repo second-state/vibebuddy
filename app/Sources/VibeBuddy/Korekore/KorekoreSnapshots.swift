@@ -25,6 +25,7 @@ enum KorekoreSnapshots {
      "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
        "recognition":{"set":false,"refused":false},
        "synthesis":{"set":true,"refused":false,"model":"kokoro","voice":"af_sky"}},
+     "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
      "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
      "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                   {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],

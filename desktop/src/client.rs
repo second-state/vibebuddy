@@ -237,7 +237,7 @@ impl ResidentInfo {
         Some(match self.voice_off.as_deref()? {
             "bridge_firmware" => tr("The box is on its UART bridge, and its firmware can't carry voice there. Update the firmware, or plug the cable into the box's native USB port.", &[]),
             "bridge_slow" => tr("The box is on its UART bridge, which didn't hold the speed voice needs. Plug the cable into the box's native USB port, or plug it in again to try once more.", &[]),
-            "own_key" => tr("Voice commands need your own Groq key or speech recognition server, or this computer signed in to VibeBuddy. Set one under Your own keys, or sign in, on the General page.", &[]),
+            "own_key" => tr("Voice commands need your own Groq key or speech recognition server, this computer signed in to VibeBuddy, or speech recognition on this computer. Set one of them up on the General page.", &[]),
             "signed_out" => tr("Voice needs this computer signed in to VibeBuddy. Sign in on the General page.", &[]),
             _ => return None,
         })
@@ -386,6 +386,19 @@ pub async fn set_voice_key(provider: KeyProvider, key: Option<String>) -> Result
 
 async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {
     let request = reqwest::Client::new().put(format!("{BASE}/v1/voice-keys")).json(&change);
+    let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
+}
+
+/// Picks what hears voice commands: a model on this computer, whose download this starts, or online.
+pub async fn set_recognition(on_computer: bool) -> Result<(), String> {
+    let choice = if on_computer { "computer" } else { "online" };
+    let request = reqwest::Client::new().put(format!("{BASE}/v1/recognition")).json(&serde_json::json!({"choice": choice}));
     let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
     let status = response.status();
     if status.is_success() {
