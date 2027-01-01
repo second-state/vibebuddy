@@ -140,7 +140,7 @@ impl crate::App {
             "server" => {
                 if let Some(server) = &keys.recognition {
                     let refused = tr("This server refused the key. Voice commands fail until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("A server that works like OpenAI's", &[]), server, refused));
+                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("A server that works like OpenAI's, online or on this computer", &[]), server, refused));
                 }
             }
             // One newer than this App.
@@ -182,14 +182,22 @@ impl crate::App {
                     }
                     let regions = [("china", tr("China (Beijing)", &[])), ("international", tr("International (Singapore)", &[]))];
                     items.extend([divider(), line(choices_row(tr("The key is from", &[]), regions, &qwen.region, Message::PickQwenRegion))]);
-                    items.extend([divider(), line(voices_row(&qwen.voices, &qwen.voice, Message::PickQwenVoice))]);
+                    // A menu: a row of five is wider than the card.
+                    let title = text(tr("Voice", &[])).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+                    let named: Vec<_> = qwen.voices.iter().map(|voice| (reply_voice_name(voice), voice.clone())).collect();
+                    let names = named.iter().map(|(name, _)| name.clone()).collect();
+                    let pick = move |picked: String| {
+                        let voice = named.iter().find(|(name, _)| *name == picked).map(|(_, voice)| voice.clone());
+                        Message::PickQwenVoice(voice.unwrap_or(picked))
+                    };
+                    items.extend([divider(), line(row![title, picker(names, Some(reply_voice_name(&qwen.voice)), pick)].spacing(8).align_y(Alignment::Center))]);
                 }
             }
             "server" => {
                 if let Some(server) = &keys.synthesis {
                     items.push(divider());
                     let refused = tr("This server refused the key. Replies stay silent until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("A server that works like OpenAI's", &[]), server, refused));
+                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("A server that works like OpenAI's, online or on this computer", &[]), server, refused));
                 }
             }
             // One newer than this App.

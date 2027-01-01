@@ -104,7 +104,7 @@ struct KorekoreAccountCard: View {
             }
         case "server":
             if let server = keys.recognition {
-                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's"), server: server, hasVoice: false,
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: false,
                                         refused: String(localized: "This server refused the key. Voice commands fail until it takes one: clear it and set it again.")) { server in
                     await saveServer("recognition", server)
                 }
@@ -160,12 +160,16 @@ struct KorekoreAccountCard: View {
                            [("china", String(localized: "China (Beijing)")), ("international", String(localized: "International (Singapore)"))],
                            picked: qwen.region) { setQwen(["region": $0]) }
                 KDivider()
-                voicesRow(qwen.voices, picked: qwen.voice) { setQwen(["voice": $0]) }
+                // A menu: a row of five is wider than the card.
+                row {
+                    Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+                    KMenu(selection: qwen.voice, options: qwen.voices.map { ($0, replyVoiceName($0)) }) { setQwen(["voice": $0]) }
+                }
             }
         case "server":
             if let server = keys.synthesis {
                 KDivider()
-                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's"), server: server, hasVoice: true,
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: true,
                                         refused: String(localized: "This server refused the key. Replies stay silent until it takes one: clear it and set it again.")) { server in
                     await saveServer("synthesis", server)
                 }
