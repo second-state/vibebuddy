@@ -217,7 +217,17 @@ struct DaemonClient {
     /// recognition (nil clears it). The daemon
     /// never sends it back; the status says it is set.
     func setVoiceKey(_ provider: String, _ key: String?) async throws {
-        let body = try JSONSerialization.data(withJSONObject: [provider: key.map { $0 as Any } ?? NSNull()])
+        try await putVoiceKeys([provider: key.map { $0 as Any } ?? NSNull()])
+    }
+
+    /// Sets a speech server of the user's own (ADR-0029), `recognition` or `synthesis`: its `url`, `model`, `voice` for
+    /// synthesis, and `key`, empty for a server that takes none. Nil clears it.
+    func setSpeechServer(_ service: String, _ server: [String: String]?) async throws {
+        try await putVoiceKeys([service: server.map { $0 as Any } ?? NSNull()])
+    }
+
+    private func putVoiceKeys(_ change: [String: Any]) async throws {
+        let body = try JSONSerialization.data(withJSONObject: change)
         var request = request("/v1/voice-keys", method: "PUT", body: body, contentType: "application/json")
         request.timeoutInterval = 10
         let (data, response) = try await URLSession.shared.data(for: request)

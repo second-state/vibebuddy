@@ -1,7 +1,9 @@
 //! Speech synthesis for spoken replies (ADR-0017): a reply's text in, an MP3 stream out, piece by piece as the
 //! service makes it.
 //!
-//! Behind [`Synthesizer`] so the backend can change. A voice from a provider the user has their own key for
+//! Behind [`Synthesizer`] so the backend can change. With an OpenAI-compatible speech server of the user's own
+//! ([`crate::voice_keys::Endpoint`], ADR-0029), every reply goes to it, in the voice the user picked there instead of
+//! the Character's, and nowhere else. Otherwise a voice from a provider the user has their own key for
 //! ([`crate::voice_keys`]) goes straight to that provider, ElevenLabs or Volcano Engine, and never to the voice
 //! service; a provider refusing the key leaves that reply silent rather than spending the account's voice credit.
 //! Every other reply goes, when signed in, to our voice service in `vibebuddy-cloud`, `POST {base}/v1/voice/speak`
@@ -21,7 +23,7 @@ use serde_json::json;
 use tracing::{info, warn};
 
 use crate::account::Account;
-use crate::voice_keys::{Provider, VoiceKeys};
+use crate::voice_keys::{Endpoint, Provider, Service, VoiceKeys};
 
 /// The voice service's base URL, or `off`. Unset: staging, except in a release.
 pub const BASE_URL_VARIABLE: &str = "VIBEBUDDY_TTS_BASE_URL";
@@ -44,6 +46,11 @@ pub trait Synthesizer: Send + Sync {
     /// Whether it can speak in `voice` at all; when not, the reply stays text and nothing is tried.
     fn speaks(&self, _voice: &str) -> bool {
         true
+    }
+
+    /// The voice a reply is really spoken in when the Character's is `voice`, for the log.
+    fn spoken_in(&self, voice: &str) -> String {
+        voice.to_owned()
     }
 }
 
@@ -87,7 +94,7 @@ impl VoiceService {
 }
 
 /// Hands on an MP3 body as it arrives; false when `on_audio` stopped it.
-fn forward(mut reader: impl Read, host: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
+pub(crate) fn forward(mut reader: impl Read, host: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
     let mut buffer = [0u8; 4096];
     let mut total = 0;
     loop {
@@ -129,7 +136,20 @@ pub const VOLC_URL: &str = "https://openspeech.bytedance.com/api/v3/tts/unidirec
 pub(crate) const VOLC_RESOURCE_ID: &str = "seed-tts-1.0";
 const VOLC_DONE: i64 = 20_000_000;
 
-/// Spoken replies: with the user's own key for the voice's provider, from that provider; else from the voice
+/// The user's own server, as errors name it: its address may be private, so it stays out of the log.
+const OWN_SERVER: &str = "your speech server";
+
+/// The body of an OpenAI-compatible `POST …/audio/speech`. WAV, since its header says the sample rate, which differs
+/// from one server to the next; [`crate::reply_audio`] makes it what the box plays.
+fn speech_request(endpoint: &Endpoint, text: &str) -> serde_json::Value {
+    let voice = endpoint.voice.as_deref().unwrap_or_default();
+    // OpenAI takes a custom voice as an object, and only its built-in ones by name.
+    let custom = voice.starts_with("voice_") && endpoint.url.starts_with("https://api.openai.com/");
+    let voice = if custom { json!({"id": voice}) } else { json!(voice) };
+    json!({"model": endpoint.model, "input": text, "voice": voice, "response_format": "wav"})
+}
+
+/// Spoken replies: from the user's own server, when they set one; else with the user's own key for the voice's provider, from that provider; else from the voice
 /// service, when there is one.
 pub struct Synthesis {
     service: Option<VoiceService>,
@@ -140,6 +160,28 @@ pub struct Synthesis {
 }
 
 impl Synthesis {
+    /// One piece of a reply from the user's own server; false when `on_audio` stopped it.
+    fn own_server(&self, endpoint: &Endpoint, text: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
+        static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+        let agent = AGENT.get_or_init(|| crate::speech::agent(TIMEOUT));
+        let mut request = agent.post(endpoint.call(Service::Synthesis)).header("Content-Type", "application/json");
+        if let Some(key) = &endpoint.key {
+            request = request.header("Authorization", &format!("Bearer {key}"));
+        }
+        let mut response = request.send(speech_request(endpoint, text).to_string().as_bytes()).map_err(|error| format!("calling {OWN_SERVER}: {error}"))?;
+        let status = response.status().as_u16();
+        let refused = matches!(status, 401 | 403);
+        self.keys.endpoint_refused(Service::Synthesis, refused);
+        if refused {
+            return Err(format!("{OWN_SERVER} refused the key ({status}); the reply stays text"));
+        }
+        if status != 200 {
+            let answer = response.body_mut().with_config().limit(1024).read_to_string().unwrap_or_default();
+            return Err(format!("{OWN_SERVER} answered {status}: {}", answer.trim().chars().take(200).collect::<String>()));
+        }
+        crate::reply_audio::forward(response.into_body().into_reader(), OWN_SERVER, on_audio)
+    }
+
     /// One piece of a reply from `provider`, with the user's own key; false when `on_audio` stopped it.
     fn own(&self, provider: Provider, voice: &str, key: &str, text: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -189,6 +231,14 @@ impl Synthesis {
 
 impl Synthesizer for Synthesis {
     fn synthesize(&self, text: &str, voice: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), String> {
+        if let Some(endpoint) = self.keys.endpoint(Service::Synthesis) {
+            for piece in split(text, MAX_TEXT) {
+                if !self.own_server(&endpoint, piece, on_audio)? {
+                    break;
+                }
+            }
+            return Ok(());
+        }
         let own = Provider::of(voice).and_then(|(provider, id)| Some((provider, id, self.keys.key(provider)?)));
         let Some((provider, id, key)) = own else {
             return self.service.as_ref().ok_or("no voice service")?.synthesize(text, voice, on_audio);
@@ -201,10 +251,19 @@ impl Synthesizer for Synthesis {
         Ok(())
     }
 
-    /// With an own key for the voice's provider, or our service while signed in.
+    /// With a server of the user's own, an own key for the voice's provider, or our service while signed in.
     fn speaks(&self, voice: &str) -> bool {
         let signed_in = |service: &VoiceService| service.session.as_ref().is_none_or(|session| session.token().is_some());
-        self.service.as_ref().is_some_and(signed_in) || Provider::of(voice).is_some_and(|(provider, _)| self.keys.key(provider).is_some())
+        self.keys.endpoint(Service::Synthesis).is_some()
+            || self.service.as_ref().is_some_and(signed_in)
+            || Provider::of(voice).is_some_and(|(provider, _)| self.keys.key(provider).is_some())
+    }
+
+    fn spoken_in(&self, voice: &str) -> String {
+        match self.keys.endpoint(Service::Synthesis) {
+            Some(endpoint) => format!("own:{}", endpoint.voice.unwrap_or_default()),
+            None => voice.to_owned(),
+        }
     }
 }
 
@@ -247,7 +306,7 @@ pub(crate) fn read_volc(reader: impl Read, on_audio: &mut dyn FnMut(&[u8]) -> bo
 
 /// Drops an ID3v2 tag at the start of an MP3 stream, however its pieces cut it.
 #[derive(Default)]
-struct Id3 {
+pub(crate) struct Id3 {
     /// The stream's first bytes, until there are enough to tell whether a tag starts it.
     head: Vec<u8>,
     decided: bool,
@@ -256,7 +315,7 @@ struct Id3 {
 }
 
 impl Id3 {
-    fn strip(&mut self, piece: &[u8]) -> Vec<u8> {
+    pub(crate) fn strip(&mut self, piece: &[u8]) -> Vec<u8> {
         let mut bytes = if self.decided {
             piece.to_vec()
         } else {
@@ -572,6 +631,50 @@ mod tests {
         let request = service_server.join().unwrap();
         assert!(request.starts_with("POST /v1/voice/speak HTTP/1.1\r\n"), "{request}");
         assert!(!request.contains("sk_own_eleven"));
+    }
+
+    #[test]
+    fn a_server_of_the_users_own_speaks_every_reply_in_the_voice_they_picked() {
+        let keys = own_keys(&[(Provider::ElevenLabs, "sk_own_eleven")]);
+        let set = |url: &str, key: Option<&str>| {
+            let endpoint = crate::voice_keys::tests::endpoint(&format!("{url}/v1"), Some("nova"), key);
+            keys.change(&[], &[(Service::Synthesis, Some(endpoint))]).unwrap();
+        };
+        let wav = crate::reply_audio::tests::tone(48_000, 1, false, Some(u32::MAX));
+        let (own, server) = serve(chunked(&[&wav[..1000], &wav[1000..]], true));
+        set(&own, Some("sk_server"));
+        // Nothing listens on port 9: a reply sent to the Character's provider or our service would fail.
+        let synthesis = synthesis(Some("http://127.0.0.1:9".to_owned()), keys.clone(), "http://127.0.0.1:9", "http://127.0.0.1:9");
+        assert!(synthesis.speaks("volc:zh_female_wanwanxiaohe_moon_bigtts"));
+        assert_eq!(synthesis.spoken_in("elevenlabs:voice1"), "own:nova");
+        let (result, audio) = speak_with(&synthesis, "elevenlabs:voice1");
+        assert_eq!(result, Ok(()));
+        assert!(audio.starts_with(&[0xff, 0xf3]) && (5_000..8_000).contains(&audio.len()), "a second at 48 kbps: {}", audio.len());
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /v1/audio/speech HTTP/1.1\r\n"), "{request}");
+        assert!(request.to_ascii_lowercase().contains("authorization: bearer sk_server") && !request.contains("sk_own_eleven"), "{request}");
+        let body: serde_json::Value = serde_json::from_str(&request[request.find('{').unwrap()..]).unwrap();
+        assert_eq!(body, json!({"model": "some-model", "input": "你好。", "voice": "nova", "response_format": "wav"}));
+
+        // Refused, the reply stays text rather than going elsewhere.
+        let (own, server) = serve(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}".to_vec());
+        set(&own, None);
+        assert_eq!(speak_with(&synthesis, "elevenlabs:voice1"), (Err("your speech server refused the key (401); the reply stays text".to_owned()), Vec::new()));
+        assert!(!server.join().unwrap().to_ascii_lowercase().contains("authorization"));
+        assert!(keys.status().synthesis.refused && !keys.status().elevenlabs.refused);
+
+        // Cleared, the Character has its own voice again.
+        keys.change(&[], &[(Service::Synthesis, None)]).unwrap();
+        assert_eq!(synthesis.spoken_in("elevenlabs:voice1"), "elevenlabs:voice1");
+        assert!(speak_with(&synthesis, "elevenlabs:voice1").0.unwrap_err().contains("ElevenLabs"));
+    }
+
+    #[test]
+    fn openai_gets_a_custom_voice_as_an_object() {
+        let voice = |url: &str, voice: &str| speech_request(&crate::voice_keys::tests::endpoint(url, Some(voice), None), "Hi.")["voice"].clone();
+        assert_eq!(voice("https://api.openai.com/v1", "voice_1234"), json!({"id": "voice_1234"}));
+        assert_eq!(voice("https://api.openai.com/v1", "marin"), json!("marin"));
+        assert_eq!(voice("http://127.0.0.1:8000/v1", "voice_1234"), json!("voice_1234"), "another server's own name for it");
     }
 
     #[test]

@@ -73,7 +73,9 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
  "updates":{"enabled":true,"last_check":"2026-10-21T13:51:00+08:00"},
  "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
- "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false}},
+ "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
+   "recognition":{"set":false,"refused":false},
+   "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}},
  "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
@@ -156,7 +158,7 @@ fn draw_the_korekore_pages() {
         reply.model.problem = Some("downloading mili-yomi-zh-q4_1.gguf: timed out".to_owned());
         status.voice_keys.as_mut().expect("the sample").elevenlabs.set = on;
         let element: Element<'_, Message> = app.view(iced::window::Id::unique());
-        save(name, (954.0, 1500.0), element);
+        save(name, (954.0, 1640.0), element);
     }
     // The whole Character page, down to the grid's last row.
     app.tab = Section::Character.tab();

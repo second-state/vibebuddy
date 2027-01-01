@@ -123,20 +123,87 @@ impl crate::App {
         if let Some(groq) = &keys.groq {
             items.push(divider());
             items.push(
-                container(note(tr("Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it, voice commands need this computer signed in, and they use your voice credit.", &[])))
+                container(note(tr("Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it or a server of your own, voice commands need this computer signed in, and they use your voice credit.", &[])))
                     .padding(Padding::from([12, 16]))
                     .into(),
             );
             items.push(divider());
             items.push(self.kk_own_key(client::KeyProvider::Groq, "Groq".to_owned(), groq, tr("Groq refused your own key. Voice commands stop until you set another one.", &[])));
         }
+        let servers = [
+            (
+                client::SpeechServer::Recognition,
+                &keys.recognition,
+                tr("Your own speech recognition", &[]),
+                tr("Or use a speech recognition server of your own: any service that works like OpenAI's, or one on this computer. While it is set, your recordings go only there, and a Groq key isn't used.", &[]),
+                tr("This server refused the key. Voice commands fail until it takes one: clear it and set it again.", &[]),
+            ),
+            (
+                client::SpeechServer::Synthesis,
+                &keys.synthesis,
+                tr("Your own voice for replies", &[]),
+                tr("Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice, unless this computer speaks the replies. The character's announcements don't change.", &[]),
+                tr("This server refused the key. Replies stay silent until it takes one: clear it and set it again.", &[]),
+            ),
+        ];
+        // A daemon older than speech servers doesn't report them.
+        for (server, status, name, about, refused) in servers {
+            let Some(status) = status else { continue };
+            items.push(divider());
+            items.push(container(note(about)).padding(Padding::from([12, 16])).into());
+            items.push(divider());
+            items.push(self.kk_speech_server(server, name, status, refused));
+        }
         rows(items).into()
+    }
+
+    /// A speech server of the user's own (ADR-0029): typed and saved whole, then shown without its key, with Clear.
+    fn kk_speech_server(&self, server: client::SpeechServer, name: String, status: &status::SpeechServer, refused: String) -> Element<'_, Message> {
+        let title = text(name).font(bold()).size(14).color(theme::INK).width(Length::Fill);
+        let content = if status.set {
+            column![
+                row![title, tag(tr("Set", &[]), theme::DONE_TEXT), pill(tr("Clear", &[]), Fill::Paper, Some(Message::ClearSpeechServer(server)))]
+                    .spacing(10)
+                    .align_y(Alignment::Center),
+                small(status.summary()),
+            ]
+            .push(status.refused.then(|| tag(refused, theme::KORE_PINK_TEXT)))
+        } else {
+            let draft = &self.speech_server_drafts[server as usize];
+            let input = |label: String, value: &str, change: fn(&mut client::SpeechServerDraft, String)| {
+                let draft = draft.clone();
+                field(&label, value)
+                    .on_input(move |typed| {
+                        let mut draft = draft.clone();
+                        change(&mut draft, typed);
+                        Message::SpeechServerDraft(server, draft)
+                    })
+                    .on_submit(Message::SaveSpeechServer(server))
+            };
+            let voice = (server == client::SpeechServer::Synthesis).then(|| input(tr("Voice ID", &[]), &draft.voice, |draft, typed| draft.voice = typed));
+            column![
+                title,
+                row![
+                    input(tr("Address, ending in /v1", &[]), &draft.url, |draft, typed| draft.url = typed),
+                    input(tr("Model", &[]), &draft.model, |draft, typed| draft.model = typed),
+                ]
+                .spacing(10),
+                row![].push(voice).push(input(tr("Key, if it needs one", &[]), &draft.key, |draft, typed| draft.key = typed).secure(true)).push(pill(
+                    tr("Save", &[]),
+                    Fill::Sun,
+                    draft.complete(server).then_some(Message::SaveSpeechServer(server)),
+                ))
+                .spacing(10)
+                .align_y(Alignment::Center),
+            ]
+        };
+        container(content.spacing(8)).padding(Padding::from([11, 16])).into()
     }
 
     /// Whether this computer speaks the replies, in which voice, and how far its model is.
     fn kk_reply_voice(&self, reply: &status::ReplyVoice) -> Element<'_, Message> {
         let line = |content: Element<'static, Message>| -> Element<'static, Message> { container(content).padding(Padding::from([12, 16])).width(Length::Fill).into() };
-        let keyless = self.status.as_ref().and_then(|status| status.voice_keys.as_ref()).is_some_and(|keys| !keys.elevenlabs.set && !keys.volc.set);
+        let keyless = self.status.as_ref().and_then(|status| status.voice_keys.as_ref()).is_some_and(|keys| !keys.elevenlabs.set && !keys.volc.set && !keys.synthesis.as_ref().is_some_and(|server| server.set));
         let about = column![
             text(tr("Speak replies on this computer", &[])).font(bold()).size(14).color(theme::INK),
             small(tr("With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change.", &[])),

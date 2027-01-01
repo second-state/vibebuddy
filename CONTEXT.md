@@ -71,8 +71,12 @@ The one-time 1 dollar of voice credit an account gets when it first uses our voi
 _Avoid_: free credit, trial, bonus
 
 **Own key (自己的密钥)**:
-A key the user has with a speech provider: Groq for speech recognition, ElevenLabs or Volcano Engine for spoken replies and lines. The user sets it in the App, and it is kept only on the computer. The daemon calls the provider with it directly; it never reaches us. It is the only kind of key a computer holds for voice.
+A key the user has with a speech provider: Groq for speech recognition, ElevenLabs or Volcano Engine for spoken replies and lines. The user sets it in the App, and it is kept only on the computer. The daemon calls the provider with it directly; it never reaches us. A computer holds no other key for voice, except one for a speech server of the user's own.
 _Avoid_: token, BYOK (fine in code, not in the UI), API key on its own (the Anthropic API key is another one)
+
+**Own speech server (自己的语音服务)**:
+A server the user sets for speech recognition, for spoken replies, or for both: an address, a model, a voice for replies, and a key if it needs one. It works like OpenAI's API, and may be a vendor's or run on the user's own computer. While it is set, nothing else does that job. For replies, its voice takes the place of the Character's (ADR-0029).
+_Avoid_: endpoint, custom provider (fine in code, not in the UI)
 
 **Token Station key (Token Station 密钥)**:
 The key one account uses with Token Station, the AI gateway our voice service goes through. Each account has one. We make it, and only our voice service keeps it; it never goes to a computer. It is an internal term: the UI never names it.
@@ -155,7 +159,7 @@ The Agent the resident session runs on: the user's own Codex, or the user's own 
 _Avoid_: model (that is what the brain runs on), backend, engine, provider
 
 **Spoken reply (口头回复)**:
-The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked, or in a voice on this computer (ADR-0030) when the user turned that on. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
+The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked, in the voice of a speech server the user set (ADR-0029), or in a voice on this computer (ADR-0030) when the user turned that on. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
 _Avoid_: line (lines are written in advance), announcement, TTS, response
 
 **Chat (聊天)**:
@@ -242,6 +246,8 @@ Fixed wording for the App's English UI and English logs. Use these words when wr
 | 付费版 / 免费版 / 升级 | Paid plan / Free / upgrade | Never "Pro" or "premium" |
 | 语音额度 | voice credit | What is left of it shows on the account page; never "tokens", "allowance" or "balance" |
 | 自己的密钥 | your own key | A speech provider's key; never "token" |
+| 自己的语音识别服务 | your own speech recognition | A speech recognition server the user sets; never "endpoint" |
+| 自选回复声音 | your own voice for replies | The voice of a speech server the user sets; not the announcement voice |
 | 创建角色 | make a Character | |
 | UART 桥 / 原生 USB | UART bridge / native USB | |
 | 语音指令 | voice command | |

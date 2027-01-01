@@ -112,7 +112,36 @@ public struct VoiceKeysStatus: Codable, Equatable {
     public var volc: Key
     /// For speech recognition; nil from a daemon before it.
     public var groq: Key?
-    public init(elevenlabs: Key, volc: Key, groq: Key? = nil) { self.elevenlabs = elevenlabs; self.volc = volc; self.groq = groq }
+    /// Speech servers of the user's own (ADR-0029); nil from a daemon before them.
+    public var recognition: Server?
+    public var synthesis: Server?
+    public init(elevenlabs: Key, volc: Key, groq: Key? = nil, recognition: Server? = nil, synthesis: Server? = nil) {
+        self.elevenlabs = elevenlabs
+        self.volc = volc
+        self.groq = groq
+        self.recognition = recognition
+        self.synthesis = synthesis
+    }
+
+    /// Its key never comes back, like the others.
+    public struct Server: Codable, Equatable {
+        public var set: Bool
+        public var refused: Bool
+        public var url: String?
+        public var model: String?
+        /// For synthesis only.
+        public var voice: String?
+        public init(set: Bool, refused: Bool = false, url: String? = nil, model: String? = nil, voice: String? = nil) {
+            self.set = set
+            self.refused = refused
+            self.url = url
+            self.model = model
+            self.voice = voice
+        }
+
+        /// What is set, on one line: the model, the voice if it has one, and the address.
+        public var summary: String { [model, voice, url].compactMap { $0 }.joined(separator: " · ") }
+    }
 
     /// Volcano Engine is no longer offered: only a user who already set a key for it sees its key row and voices,
     /// and can keep using or clear them.

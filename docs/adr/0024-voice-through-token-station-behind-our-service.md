@@ -4,7 +4,7 @@ status: accepted
 
 # Voice goes through Token Station, behind our service
 
-Since 2026-11-03 our service serves no voice (ADR-0023). Each user must get their own Groq key for voice commands, and their own ElevenLabs or Volcano Engine key for spoken replies. Token Station (second-state/cloud_ai_gateway, run by bytefuture) can now do speech recognition, and it keeps a credit ledger for each user. On 2026-11-06 dragon decided that our voice service uses Token Station, and only Token Station. `vibebuddy-api` stays between the daemon and Token Station. This replaces the voice part of ADR-0023. Its Relay part stays.
+Since 2026-11-03 our service serves no voice (ADR-0023). Each user must get their own Groq key for voice commands, and their own ElevenLabs or Volcano Engine key for spoken replies. Token Station (second-state/cloud_ai_gateway, run by bytefuture) can now do speech recognition, and it keeps a credit ledger for each user. On 2026-11-06 dragon decided that our voice service uses Token Station, and only Token Station. `vibebuddy-api` stays between the daemon and Token Station. This replaces the voice part of ADR-0023. Its Relay part stays. ADR-0029 adds a speech server of the user's own, which comes before everything here.
 
 - **There are two kinds of key, and no third.**
   - **Own keys.** The user sets them in the App: Groq for recognition, ElevenLabs and Volcano Engine for synthesis. They stay on the computer, and the daemon calls the vendor directly with them. This does not change.
