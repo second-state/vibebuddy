@@ -221,9 +221,13 @@ struct KorekoreAccountCard: View {
     private func choicesRow(_ title: String, _ choices: [(String, String)], picked: String, pick: @escaping (String) -> Void) -> some View {
         HStack(spacing: 8) {
             Text(title).font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(choices, id: \.0) { id, label in
-                Button(label) { pick(id) }.kButton(id == picked ? .sun : .paper)
+            HStack(spacing: 8) {
+                ForEach(choices, id: \.0) { id, label in
+                    Button(label) { pick(id) }.kButton(id == picked ? .sun : .paper)
+                }
             }
+            // Before the title, which fills the row, or the names are cut short.
+            .layoutPriority(1)
         }
         .padding(.vertical, 12)
         .padding(.horizontal, 16)
