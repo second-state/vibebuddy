@@ -241,7 +241,7 @@ impl Recognizer for LocalRecognizer {
             return Err("Speech recognition on the computer isn't ready.".to_owned().into());
         };
         let (samples, rate) = parse_wav(wav)?;
-        let audio = resample(&samples, rate);
+        let audio = audible(resample(&samples, rate));
         // Nothing said: the language identifier finds no speech.
         let Some((language, _)) = loaded.language.detect(&audio, &["zh", "en"]) else { return Ok(Transcript::default()) };
         let models = if language == "en" { &loaded.english } else { &loaded.chinese };
@@ -313,6 +313,19 @@ fn parse_wav(file: &[u8]) -> Result<(Vec<f32>, u32), String> {
     Err("the WAV file has no data".to_owned())
 }
 
+/// Centred, and brought up to an ordinary level when it is quieter: the voice activity detector takes a voice below
+/// about -65 dBFS for silence, also when it stands clear of the noise. Louder recordings keep their level.
+fn audible(mut samples: Vec<f32>) -> Vec<f32> {
+    const ORDINARY_RMS: f32 = 0.03;
+    const MAX_GAIN: f32 = 300.0;
+    let count = samples.len().max(1) as f32;
+    let mean = samples.iter().sum::<f32>() / count;
+    let rms = (samples.iter().map(|sample| (sample - mean).powi(2)).sum::<f32>() / count).sqrt();
+    let gain = (ORDINARY_RMS / rms.max(f32::MIN_POSITIVE)).clamp(1.0, MAX_GAIN);
+    samples.iter_mut().for_each(|sample| *sample = (*sample - mean) * gain);
+    samples
+}
+
 /// To 16 kHz (the box records at 24 kHz), through a windowed-sinc low-pass so nothing above 8 kHz folds back.
 fn resample(samples: &[f32], rate: u32) -> Vec<f32> {
     if rate == RATE {
@@ -365,6 +378,15 @@ mod tests {
         let above: Vec<f32> = tone(10_000.0, 24_000).iter().map(|sample| f32::from(*sample) / 32768.0).collect();
         assert!(loudness(&resample(&above, 24_000)) < 0.002, "10 kHz would fold to 6 kHz");
         assert!(resample(&[], 24_000).is_empty());
+    }
+
+    #[test]
+    fn a_quiet_recording_is_brought_up_and_an_ordinary_one_kept() {
+        let at = |level: f32| -> Vec<f32> { tone(300.0, RATE).iter().map(|sample| f32::from(*sample) / 32768.0 * level + 0.1).collect() };
+        assert!((loudness(&audible(at(0.001))) - 0.03).abs() < 0.001, "quiet");
+        assert!((loudness(&audible(at(0.5))) - 0.1768).abs() < 0.001, "ordinary, its offset gone");
+        assert_eq!(audible(vec![0.0; 100]), vec![0.0; 100]);
+        assert!(audible(Vec::new()).is_empty());
     }
 
     #[test]

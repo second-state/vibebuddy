@@ -148,6 +148,17 @@ fn assemble(lines: &BTreeMap<u32, Vec<i16>>, samples: usize) -> (Vec<i16>, Vec<u
     (audio, missing)
 }
 
+/// The level of its loudest tenth of a second in dBFS, without the microphone's offset. Logged with each turn, to tell
+/// a silent recording from a voice the recognizer missed; it says nothing of what was said.
+fn loudness(audio: &[i16]) -> i32 {
+    let rms = |window: &[i16]| {
+        let mean = window.iter().map(|sample| f64::from(*sample)).sum::<f64>() / window.len() as f64;
+        (window.iter().map(|sample| (f64::from(*sample) - mean).powi(2)).sum::<f64>() / window.len() as f64).sqrt()
+    };
+    let loudest = audio.chunks(SAMPLE_RATE as usize / 10).map(rms).fold(0.0, f64::max);
+    (20.0 * (loudest / 32768.0).log10()).round().max(-99.0) as i32
+}
+
 /// A 24 kHz 16-bit mono WAV file.
 pub fn wav(samples: &[i16]) -> Vec<u8> {
     let data = (samples.len() * 2) as u32;
@@ -626,6 +637,7 @@ async fn answer_turn(
 ) {
     let started = Instant::now();
     let seconds = audio.len() as f32 / SAMPLE_RATE as f32;
+    let dbfs = loudness(&audio);
     let wav = wav(&audio);
     let heard = tokio::task::spawn_blocking(move || recognizer.recognize(&wav))
         .await
@@ -640,11 +652,11 @@ async fn answer_turn(
         }
     };
     if transcript.text.is_empty() {
-        info!(turn, seconds, recognised_ms, "nothing was heard in the voice turn");
+        info!(turn, seconds, dbfs, recognised_ms, "nothing was heard in the voice turn");
         events.send(error_event(turn, "not_heard", "nothing was recognised"));
         return;
     }
-    info!(turn, seconds, recognised_ms, language = transcript.language.as_deref().unwrap_or("unknown"), chars = transcript.text.chars().count(), "voice turn heard");
+    info!(turn, seconds, dbfs, recognised_ms, language = transcript.language.as_deref().unwrap_or("unknown"), chars = transcript.text.chars().count(), "voice turn heard");
     events.send(text_event("voice.heard", turn, &transcript.text));
     let speaker = speaker.map(|(synthesizer, character)| Speaker::start(turn, synthesizer, character, transport.clone()));
     let mut replies = 0;
@@ -1079,6 +1091,14 @@ pub mod tests {
         // No Character pack: the built-in Character's voice, and a Chinese one for Chinese.
         let voices: Vec<String> = synthesizer.calls.lock().unwrap().iter().map(|(_, voice)| voice.clone()).collect();
         assert_eq!(voices, ["elevenlabs:cgSgspJ2msm6clMCkdW9", "elevenlabs:cgSgspJ2msm6clMCkdW9"]);
+    }
+
+    #[test]
+    fn loudness_is_of_the_loudest_part_without_the_offset() {
+        assert_eq!((loudness(&[]), loudness(&[900; 4800])), (-99, -99));
+        let mut audio = vec![900; 24_000];
+        audio.extend((0..2400).map(|n| 900 + ((f64::from(n) * std::f64::consts::TAU / 24.0).sin() * 3276.8) as i16));
+        assert_eq!(loudness(&audio), -23);
     }
 
     #[test]
