@@ -1,6 +1,5 @@
-//! The user's own keys (ADR-0023, "Own key"): an ElevenLabs key and a Volcano Engine key for spoken replies, and a
-//! Groq key for speech recognition ([`crate::speech`]), in `voice-keys.json` in the config directory,
-//! `{"elevenlabs"?, "volc"?, "groq"?}`, mode 0600. A file of its own, because `PUT /v1/config` replaces the
+//! The user's own keys (ADR-0023, "Own key"): an ElevenLabs key and a Volcano Engine key for spoken replies, in
+//! `voice-keys.json` in the config directory, `{"elevenlabs"?, "volc"?}`, mode 0600. A file of its own, because `PUT /v1/config` replaces the
 //! whole config and an older App would wipe a key it doesn't know. The same file keeps the speech servers the user set
 //! for themselves (ADR-0029), `"recognition"` and `"synthesis"`, each an [`Endpoint`]. A reply whose voice is from a provider with an own key goes straight to that provider ([`crate::synthesis`]).
 //! Only which keys are set, whether a provider refused one, and a server's address, model and voice leave the daemon;
@@ -14,27 +13,22 @@ use tokio::sync::watch;
 use tracing::warn;
 
 pub const FILE: &str = "voice-keys.json";
+/// Groq's OpenAI-compatible API and its recognizer, which the Apps fill in too.
+const GROQ_URL: &str = "https://api.groq.com/openai/v1";
+const GROQ_MODEL: &str = "whisper-large-v3-turbo";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     ElevenLabs,
     Volc,
-    /// Speech recognition only: no voice is from it.
-    Groq,
 }
 
 impl Provider {
-    /// A provider of voices, by its name in a voice's `<vendor>:` prefix.
+    /// A provider by its name in the file, the local API and a voice's `<vendor>:` prefix.
     pub fn named(name: &str) -> Option<Self> {
-        Self::keyed(name).filter(|provider| *provider != Self::Groq)
-    }
-
-    /// A provider by its name in the file and the local API.
-    pub fn keyed(name: &str) -> Option<Self> {
         match name {
             "elevenlabs" => Some(Self::ElevenLabs),
             "volc" => Some(Self::Volc),
-            "groq" => Some(Self::Groq),
             _ => None,
         }
     }
@@ -125,7 +119,8 @@ struct Saved {
     elevenlabs: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     volc: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Only read: where versions up to 0.6.9 kept a Groq key for speech recognition ([`load`]).
+    #[serde(default, skip_serializing)]
     groq: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recognition: Option<Endpoint>,
@@ -145,7 +140,6 @@ impl Saved {
         match provider {
             Provider::ElevenLabs => &mut self.elevenlabs,
             Provider::Volc => &mut self.volc,
-            Provider::Groq => &mut self.groq,
         }
     }
 }
@@ -155,7 +149,6 @@ impl Saved {
 pub struct VoiceKeysStatus {
     pub elevenlabs: KeyStatus,
     pub volc: KeyStatus,
-    pub groq: KeyStatus,
     pub recognition: EndpointStatus,
     pub synthesis: EndpointStatus,
 }
@@ -186,7 +179,7 @@ pub struct VoiceKeys {
     file: Option<PathBuf>,
     saved: Mutex<Saved>,
     /// By [`Provider`].
-    refused: Mutex<[bool; 3]>,
+    refused: Mutex<[bool; 2]>,
     /// By [`Service`].
     endpoints_refused: Mutex<[bool; 2]>,
     changed: watch::Sender<()>,
@@ -208,7 +201,7 @@ impl VoiceKeys {
         let mut saved = self.saved.lock().unwrap().clone();
         let refused = *self.refused.lock().unwrap();
         let mut of = |provider: Provider| KeyStatus { set: saved.key(provider).is_some(), refused: refused[provider as usize] };
-        let (elevenlabs, volc, groq) = (of(Provider::ElevenLabs), of(Provider::Volc), of(Provider::Groq));
+        let (elevenlabs, volc) = (of(Provider::ElevenLabs), of(Provider::Volc));
         let refused = *self.endpoints_refused.lock().unwrap();
         let mut at = |service: Service| match saved.endpoint(service).take() {
             Some(Endpoint { url, model, voice, .. }) => {
@@ -216,7 +209,7 @@ impl VoiceKeys {
             }
             None => EndpointStatus::default(),
         };
-        VoiceKeysStatus { elevenlabs, volc, groq, recognition: at(Service::Recognition), synthesis: at(Service::Synthesis) }
+        VoiceKeysStatus { elevenlabs, volc, recognition: at(Service::Recognition), synthesis: at(Service::Synthesis) }
     }
 
     /// The user's own server for `service`, when they set one.
@@ -282,12 +275,21 @@ impl VoiceKeys {
     }
 }
 
+/// Reads the file. A Groq key from an older version becomes the user's own speech recognition server, which is what
+/// Groq is to the daemon now, unless they have set one.
 fn load(path: &Path) -> Saved {
     let Ok(text) = std::fs::read_to_string(path) else { return Saved::default() };
-    serde_json::from_str(&text).unwrap_or_else(|_| {
+    let mut saved: Saved = serde_json::from_str(&text).unwrap_or_else(|_| {
         warn!(path = %path.display(), "the own keys file is not a JSON object of keys; ignored");
         Saved::default()
-    })
+    });
+    if let Some(key) = saved.groq.take() {
+        saved.recognition.get_or_insert(Endpoint { url: GROQ_URL.to_owned(), model: GROQ_MODEL.to_owned(), voice: None, key: Some(key) });
+        if let Err(error) = crate::resident_claude::write_private(path, &serde_json::to_string(&saved).expect("serializes")) {
+            warn!(%error, "couldn't save the Groq key as a speech recognition server; tried again at the next start");
+        }
+    }
+    saved
 }
 
 #[cfg(test)]
@@ -341,6 +343,27 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn a_groq_key_from_an_older_version_becomes_the_users_own_recognition_server() {
+        let dir = scratch("groq");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(FILE), r#"{"elevenlabs":"sk_eleven","groq":"gsk_old"}"#).unwrap();
+        // Read twice: the first start moves it in the file.
+        for keys in [VoiceKeys::new(Some(&dir)), VoiceKeys::new(Some(&dir))] {
+            let server = keys.endpoint(Service::Recognition).unwrap();
+            assert_eq!((server.url.as_str(), server.model.as_str(), server.key.as_deref()), ("https://api.groq.com/openai/v1", "whisper-large-v3-turbo", Some("gsk_old")));
+            assert!(keys.status().elevenlabs.set);
+        }
+        assert!(!std::fs::read_to_string(dir.join(FILE)).unwrap().contains("\"groq\""));
+        // Cleared, it stays cleared.
+        VoiceKeys::new(Some(&dir)).change(&[], &[(Service::Recognition, None)]).unwrap();
+        assert!(VoiceKeys::new(Some(&dir)).endpoint(Service::Recognition).is_none());
+        // A server the user set is kept.
+        std::fs::write(dir.join(FILE), r#"{"groq":"gsk_old","recognition":{"url":"http://127.0.0.1:8000/v1","model":"m"}}"#).unwrap();
+        assert_eq!(VoiceKeys::new(Some(&dir)).endpoint(Service::Recognition).unwrap().url, "http://127.0.0.1:8000/v1");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     pub(crate) fn endpoint(url: &str, voice: Option<&str>, key: Option<&str>) -> Endpoint {
         Endpoint { url: url.to_owned(), model: "some-model".to_owned(), voice: voice.map(str::to_owned), key: key.map(str::to_owned) }
     }
@@ -349,19 +372,19 @@ pub(crate) mod tests {
     fn a_server_of_the_users_own_is_kept_beside_the_keys_and_its_key_never_shown() {
         let dir = scratch("endpoint");
         let keys = VoiceKeys::new(Some(&dir));
-        keys.set(&[(Provider::Groq, Some("gsk_secret".to_owned()))]).unwrap();
+        keys.set(&[(Provider::Volc, Some("volc_secret".to_owned()))]).unwrap();
         let server = endpoint("http://127.0.0.1:8000/v1", Some("nova"), Some("sk_secret"));
         keys.change(&[], &[(Service::Synthesis, Some(server.clone()))]).unwrap();
         keys.endpoint_refused(Service::Synthesis, true);
         let again = VoiceKeys::new(Some(&dir));
         assert!(again.endpoint(Service::Synthesis) == Some(server.clone()) && again.endpoint(Service::Recognition).is_none());
-        assert_eq!(again.key(Provider::Groq).as_deref(), Some("gsk_secret"));
+        assert_eq!(again.key(Provider::Volc).as_deref(), Some("volc_secret"));
         let status = serde_json::to_value(keys.status()).unwrap();
         assert_eq!(status["recognition"], serde_json::json!({"set": false, "refused": false}));
         assert_eq!(status["synthesis"], serde_json::json!({"set": true, "refused": true, "url": "http://127.0.0.1:8000/v1", "model": "some-model", "voice": "nova"}));
         assert!(!status.to_string().contains("secret"));
         // Setting a key leaves the server; setting the server again forgets the refusal.
-        keys.set(&[(Provider::Groq, None)]).unwrap();
+        keys.set(&[(Provider::Volc, None)]).unwrap();
         assert!(keys.status().synthesis.refused);
         keys.change(&[], &[(Service::Synthesis, Some(server))]).unwrap();
         assert!(!keys.status().synthesis.refused);
@@ -392,6 +415,6 @@ pub(crate) mod tests {
         assert_eq!(Provider::of("elevenlabs:abc"), Some((Provider::ElevenLabs, "abc")));
         assert_eq!(Provider::of("volc:zh_female_wanwanxiaohe_moon_bigtts"), Some((Provider::Volc, "zh_female_wanwanxiaohe_moon_bigtts")));
         assert_eq!(Provider::of("en-US-JennyNeural"), None);
-        assert_eq!(Provider::of("groq:whisper"), None, "Groq only hears");
+        assert_eq!(Provider::of("groq:whisper"), None);
     }
 }

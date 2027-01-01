@@ -80,7 +80,7 @@ struct KorekoreAccountCard: View {
             } else {
                 // Our service is left out of a build without it, unless it is what is used.
                 servicesRow((account?.available == true || recognition.choice == "service" ? [("service", "VibeBuddy")] : [])
-                    + [("groq", "Groq"), ("server", String(localized: "Your own server"))], picked: recognition.choice, pick: recognize)
+                    + [("server", String(localized: "Your own server"))], picked: recognition.choice, pick: recognize)
                 KDivider()
                 recognitionService(recognition.choice, keys)
             }
@@ -94,13 +94,6 @@ struct KorekoreAccountCard: View {
                 row { KNote(String(localized: "Uses your voice credit.")) }
             } else {
                 row { warning(String(localized: "Sign in above to use it.")) }
-            }
-        case "groq":
-            if let groq = keys.groq {
-                KorekoreOwnKeyRow(title: String(localized: "Groq key, from console.groq.com"), key: groq,
-                                  refused: String(localized: "Groq refused your own key. Voice commands stop until you set another one.")) { key in
-                    await saveKey("groq", key)
-                }
             }
         case "server":
             if let server = keys.recognition {
@@ -451,6 +444,9 @@ struct KorekoreSpeechServerRow: View {
                 if server.set {
                     KTag(String(localized: "Set"), color: Theme.Colors.doneText)
                     Button(String(localized: "Clear")) { Task { _ = await save(nil) } }.kButton()
+                } else if !hasVoice {
+                    // Groq's recognition works like OpenAI's; only its key is left to type.
+                    Button(String(localized: "Fill in Groq's")) { (url, model) = ("https://api.groq.com/openai/v1", "whisper-large-v3-turbo") }.kButton()
                 }
             }
             if server.set {

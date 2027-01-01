@@ -124,7 +124,6 @@ impl crate::App {
         let services = [
             // Left out of a build without our service, unless it is what is used.
             (account.available || picked == "service").then(|| ("service", "VibeBuddy".to_owned())),
-            Some(("groq", "Groq".to_owned())),
             Some(("server", tr("Your own server", &[]))),
         ];
         items.push(line(services_row(services.into_iter().flatten(), picked, Message::PickRecognition)));
@@ -132,11 +131,6 @@ impl crate::App {
         match picked {
             "service" if account.signed_in => items.push(line(note(tr("Uses your voice credit.", &[])))),
             "service" => items.push(line(warning(tr("Sign in above to use it.", &[])))),
-            "groq" => {
-                if let Some(groq) = &keys.groq {
-                    items.push(self.kk_own_key(client::KeyProvider::Groq, tr("Groq key, from console.groq.com", &[]), groq, tr("Groq refused your own key. Voice commands stop until you set another one.", &[])));
-                }
-            }
             "server" => {
                 if let Some(server) = &keys.recognition {
                     let refused = tr("This server refused the key. Voice commands fail until it takes one: clear it and set it again.", &[]);
@@ -203,7 +197,8 @@ impl crate::App {
         items
     }
 
-    /// A speech server of the user's own (ADR-0029): typed and saved whole, then shown without its key, with Clear.
+    /// A speech server of the user's own (ADR-0029): typed and saved whole, then shown without its key, with Clear. One
+    /// for recognition can be filled in for Groq, but for its key.
     fn kk_speech_server(&self, server: client::SpeechServer, name: String, status: &status::SpeechServer, refused: String) -> Element<'_, Message> {
         let title = text(name).font(bold()).size(14).color(theme::INK).width(Length::Fill);
         let content = if status.set {
@@ -227,8 +222,12 @@ impl crate::App {
                     .on_submit(Message::SaveSpeechServer(server))
             };
             let voice = (server == client::SpeechServer::Synthesis).then(|| input(tr("Voice ID", &[]), &draft.voice, |draft, typed| draft.voice = typed));
+            let groq = (server == client::SpeechServer::Recognition).then(|| {
+                let filled = client::SpeechServerDraft { url: client::GROQ_URL.to_owned(), model: client::GROQ_MODEL.to_owned(), ..draft.clone() };
+                pill(tr("Fill in Groq's", &[]), Fill::Paper, Some(Message::SpeechServerDraft(server, filled)))
+            });
             column![
-                title,
+                row![title].push(groq).spacing(10).align_y(Alignment::Center),
                 row![
                     input(tr("Address, ending in /v1", &[]), &draft.url, |draft, typed| draft.url = typed),
                     input(tr("Model", &[]), &draft.model, |draft, typed| draft.model = typed),

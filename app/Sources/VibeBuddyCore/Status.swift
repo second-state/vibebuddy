@@ -87,7 +87,7 @@ public struct ActivitySummary: Codable, Equatable, Sendable {
 
 /// What hears voice commands (daemon/src/recognition.rs).
 public struct RecognitionStatus: Codable, Equatable {
-    /// `service` (VibeBuddy's), `groq`, `server` (the user's own) or `computer`.
+    /// `service` (VibeBuddy's), `server` (the user's own) or `computer`.
     public var choice: String
     /// The one of them online used now, or to go back to from this computer.
     public var online: String
@@ -126,15 +126,12 @@ public struct VoiceKeysStatus: Codable, Equatable {
     }
     public var elevenlabs: Key
     public var volc: Key
-    /// For speech recognition; nil from a daemon before it.
-    public var groq: Key?
     /// Speech servers of the user's own (ADR-0029); nil from a daemon before them.
     public var recognition: Server?
     public var synthesis: Server?
-    public init(elevenlabs: Key, volc: Key, groq: Key? = nil, recognition: Server? = nil, synthesis: Server? = nil) {
+    public init(elevenlabs: Key, volc: Key, recognition: Server? = nil, synthesis: Server? = nil) {
         self.elevenlabs = elevenlabs
         self.volc = volc
-        self.groq = groq
         self.recognition = recognition
         self.synthesis = synthesis
     }

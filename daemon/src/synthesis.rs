@@ -220,7 +220,6 @@ impl Synthesis {
                 let request = agent.post(&url).header("xi-api-key", key).header("Accept", "audio/mpeg");
                 ("ElevenLabs", request.header("Content-Type", "application/json").send(json!({"text": text, "model_id": ELEVENLABS_MODEL}).to_string().as_bytes()))
             }
-            Provider::Groq => unreachable!("no voice is from Groq"),
             Provider::Volc => {
                 // A speaker of the user's own carries the resource it answered on: `<speaker>#<resource>`.
                 let (speaker, resource) = voice.split_once('#').unwrap_or((voice, VOLC_RESOURCE_ID));
@@ -251,7 +250,6 @@ impl Synthesis {
         let reader = response.into_body().into_reader();
         match provider {
             Provider::ElevenLabs => forward(reader, name, on_audio),
-            Provider::Groq => unreachable!("no voice is from Groq"),
             Provider::Volc => forward_volc(reader, on_audio),
         }
     }

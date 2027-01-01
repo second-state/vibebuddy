@@ -718,7 +718,7 @@ fn follow_account(state: &AppState) {
 }
 
 /// A provider refusing or taking an own key happens on a reply's or a turn's thread; the status stream hears of it
-/// here, and the box, since a Groq key set, cleared or refused turns voice on or off.
+/// here, and the box, since a speech recognition server set or cleared turns voice on or off.
 fn follow_voice_keys(state: &AppState) {
     let mut changes = state.voice_keys.watch();
     let follower = state.clone();
@@ -2260,7 +2260,7 @@ async fn set_anthropic_key(state: AppState, key: Option<String>) -> axum::respon
     get_resident(State(state)).await.into_response()
 }
 
-/// Sets or clears the user's own keys (ADR-0023): `{"elevenlabs"?, "volc"?, "groq"?}`, each a key, or null
+/// Sets or clears the user's own keys (ADR-0023): `{"elevenlabs"?, "volc"?}`, each a key, or null
 /// or "" to clear it, and their own speech servers (ADR-0029): `{"recognition"?, "synthesis"?}`, each
 /// `{"url", "model", "voice"?, "key"?}` or null. One left out stays. Answers what is set, as in the status; a key is
 /// never sent back or logged.
@@ -2279,7 +2279,7 @@ async fn put_voice_keys(State(state): State<AppState>, Json(request): Json<serde
             }
             continue;
         }
-        let Some(provider) = voice_keys::Provider::keyed(&name) else { return refuse(format!("{name} is not a provider: elevenlabs, volc, groq, recognition or synthesis")) };
+        let Some(provider) = voice_keys::Provider::named(&name) else { return refuse(format!("{name} is not a provider: elevenlabs, volc, recognition or synthesis")) };
         match value {
             serde_json::Value::Null => changes.push((provider, None)),
             serde_json::Value::String(key) => changes.push((provider, Some(key))),
@@ -3164,13 +3164,13 @@ mod tests {
         state.voice_keys = Arc::new(voice_keys::VoiceKeys::new(Some(&dir)));
         let put = |body: serde_json::Value| put_voice_keys(State(state.clone()), Json(serde_json::from_value(body).unwrap()));
 
-        let response = put(serde_json::json!({"elevenlabs": "sk_eleven_secret", "volc": "volc_secret", "groq": "gsk_secret"})).await;
+        let response = put(serde_json::json!({"elevenlabs": "sk_eleven_secret", "volc": "volc_secret"})).await;
         assert_eq!(response.status(), StatusCode::OK);
         let body = http_body_util::BodyExt::collect(response.into_body()).await.unwrap().to_bytes();
         let answer: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let set = serde_json::json!({"set": true, "refused": false});
         let unset = serde_json::json!({"set": false, "refused": false});
-        assert_eq!(answer, serde_json::json!({"elevenlabs": set, "volc": set, "groq": set, "recognition": unset, "synthesis": unset}));
+        assert_eq!(answer, serde_json::json!({"elevenlabs": set, "volc": set, "recognition": unset, "synthesis": unset}));
         let status = serde_json::to_string(&state.snapshot().await).unwrap();
         assert!(status.contains(r#""voice_keys":{"elevenlabs":{"set":true"#), "{status}");
         assert!(!status.contains("secret") && !String::from_utf8_lossy(&body).contains("secret"));
@@ -3433,7 +3433,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn signing_out_with_no_groq_key_tells_the_box_to_set_one() {
+    async fn signing_out_with_no_server_tells_the_box_voice_is_to_be_set_up() {
         let dir = resident::tests::temp_dir("main-own-key-offer");
         let transport = Arc::new(RecordingTransport::default());
         let mut state = test_state(transport.clone());
@@ -3441,7 +3441,7 @@ mod tests {
         resident.note(None);
         state.account = Arc::new(account::signed_in_for_tests(&dir.join("config"), "tok"));
         state.voice_keys = Arc::new(voice_keys::VoiceKeys::new(Some(&dir.join("config"))));
-        // The daemon's own recognizer: no Groq key, so our service while signed in.
+        // The daemon's own recognizer: no server of the user's own, so our service while signed in.
         let recognizer = speech::new(state.account.clone(), state.voice_keys.clone());
         state.voice = Arc::new(voice::Voice::new(Some(recognizer), Some(resident)));
         let offers = || {
@@ -3463,11 +3463,12 @@ mod tests {
         settle().await;
         let (on, reason, message) = offers().last().unwrap().clone();
         assert_eq!((on, reason), (serde_json::json!(false), Some(serde_json::json!("own_key"))));
-        assert_eq!(message.as_deref(), Some("Set a Groq key on the computer to talk to me."));
+        assert_eq!(message.as_deref(), Some("Set up voice on the computer to talk to me."));
         assert_eq!(voice_off(&state).await.as_deref(), Some("own_key"));
 
-        // A Groq key brings voice back, signed out or not.
-        state.voice_keys.set(&[(voice_keys::Provider::Groq, Some("gsk_test".to_owned()))]).unwrap();
+        // A server of the user's own brings voice back, signed out or not.
+        let server = voice_keys::tests::endpoint("http://127.0.0.1:9/v1", None, None);
+        state.voice_keys.change(&[], &[(voice_keys::Service::Recognition, Some(server))]).unwrap();
         settle().await;
         assert_eq!(offers().last().unwrap(), &(serde_json::json!(true), None, None));
         let _ = std::fs::remove_dir_all(dir);

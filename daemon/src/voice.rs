@@ -223,7 +223,7 @@ pub fn refusal_message(reason: &str) -> Option<String> {
     Some(match reason {
         "signed_out" => "Sign in on the computer to talk to me.",
         "not_ready" => "My session on the computer isn't ready.",
-        "own_key" => "Set a Groq key on the computer to talk to me.",
+        "own_key" => "Set up voice on the computer to talk to me.",
         _ => return None,
     }
     .to_owned())
@@ -365,7 +365,7 @@ impl Voice {
         Self { synthesizer, ..self }
     }
 
-    /// Voice is offered when speech recognition can be asked (an own Groq key, or the person signed in to their
+    /// Voice is offered when speech recognition can be asked (a server of their own, or the person signed in to their
     /// account, ADR-0024) and the resident session is on and ready: the user's Codex is installed and logged in.
     /// Signing in comes first, since nothing else works without it; then the session; then a missing key.
     pub fn availability(&self) -> Availability {
@@ -1249,7 +1249,7 @@ pub mod tests {
 
     /// A real recording through the whole computer side, without the box: encoded as the box encodes it, fed as
     /// `VOICE` lines, recognised by the real recognizer and answered by the real resident session. The recognizer is
-    /// the daemon's: the own Groq key set in the App, else the account this computer is signed in to, on staging
+    /// the daemon's: the own speech recognition server set in the App, else the account this computer is signed in to, on staging
     /// unless `VIBEBUDDY_TTS_BASE_URL` says otherwise. Run by hand:
     ///
     /// ```sh
@@ -1259,7 +1259,7 @@ pub mod tests {
     /// The thread and its Codex home live in a temporary state directory; the user's hooks don't load there, so
     /// nothing reaches the daemon on 7331.
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "uses the network, the user's own Groq key or account, and the user's Codex"]
+    #[ignore = "uses the network, the user's own speech recognition server or account, and the user's Codex"]
     async fn e2e_a_real_recording_through_the_real_recognizer_and_resident_session() {
         let _ = tracing_subscriber::fmt().with_env_filter("vibebuddyd=info").with_test_writer().try_init();
         let path = std::env::var("VIBEBUDDY_E2E_WAV").expect("VIBEBUDDY_E2E_WAV names a recording");

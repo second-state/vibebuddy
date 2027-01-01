@@ -50,7 +50,7 @@ pub struct VibePlay {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Recognition {
-    /// `service` (VibeBuddy's), `groq`, `server` (the user's own) or `computer`.
+    /// `service` (VibeBuddy's), `server` (the user's own) or `computer`.
     pub choice: String,
     /// The one of them online used now, or to go back to from this computer.
     pub online: String,
@@ -88,8 +88,6 @@ pub struct VoiceModel {
 pub struct VoiceKeys {
     pub elevenlabs: VoiceKey,
     pub volc: VoiceKey,
-    /// For speech recognition; None from a daemon before it.
-    pub groq: Option<VoiceKey>,
     /// Speech servers of the user's own (ADR-0029); None from a daemon before them.
     pub recognition: Option<SpeechServer>,
     pub synthesis: Option<SpeechServer>,
@@ -761,7 +759,7 @@ mod tests {
         assert!(reply.way == "computer" && reply.voice == "linxi" && reply.voices.len() == 2);
         assert_eq!(reply.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         let keys: VoiceKeys = serde_json::from_str(r#"{"elevenlabs": {"set": true, "refused": true}, "volc": {"set": false, "refused": false}}"#).expect("keys");
-        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), groq: None, recognition: None, synthesis: None });
+        assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), recognition: None, synthesis: None });
     }
 
     #[test]

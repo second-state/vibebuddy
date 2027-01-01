@@ -73,10 +73,10 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
  "updates":{"enabled":true,"last_check":"2026-10-21T13:51:00+08:00"},
  "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
- "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
+ "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},
    "recognition":{"set":false,"refused":false},
    "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}},
- "recognition":{"choice":"computer","online":"groq","model":{"state":"preparing","percent":42}},
+ "recognition":{"choice":"computer","online":"service","model":{"state":"preparing","percent":42}},
  "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
@@ -153,7 +153,7 @@ fn draw_the_korekore_pages() {
     app.tab = Section::General.tab();
     let general = [
         ("character", "service", "character", "off", true),
-        ("unset", "groq", "character", "off", false),
+        ("unset", "server", "character", "off", false),
         ("server", "server", "server", "off", true),
         ("computer", "computer", "computer", "preparing", true),
         ("failed", "computer", "computer", "failed", true),
@@ -168,6 +168,11 @@ fn draw_the_korekore_pages() {
             model.problem = Some("downloading the model: timed out".to_owned());
         }
         status.voice_keys.as_mut().expect("the sample").elevenlabs.set = keyed;
+        // As "Fill in Groq's" leaves it.
+        app.speech_server_drafts[client::SpeechServer::Recognition as usize] = match name {
+            "server" => client::SpeechServerDraft { url: client::GROQ_URL.to_owned(), model: client::GROQ_MODEL.to_owned(), ..Default::default() },
+            _ => Default::default(),
+        };
         let element: Element<'_, Message> = app.view(iced::window::Id::unique());
         save(&format!("page-general-{name}"), (954.0, 1400.0), element);
     }
