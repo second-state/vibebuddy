@@ -497,7 +497,7 @@
 "Uses your voice credit." = "使用你的语音额度。";
 "Sign in above to use it." = "请先在上面登录。";
 "Groq key, from console.groq.com" = "Groq 密钥（在 console.groq.com 申请）";
-"A server that works like OpenAI's" = "兼容 OpenAI 接口的服务";
+"A server that works like OpenAI's, online or on this computer" = "兼容 OpenAI 接口的服务，在线或在这台电脑上运行都可以";
 "No key and no sign-in, and your recordings stay here. Downloads about 77 MB once." = "不用密钥，不用登录，录音只留在这台电脑上。第一次使用要下载约 77 MB。";
 "Your own server" = "自己的服务";
 "The speech recognition you picked isn't set up. Set it up, or pick another, under Speech recognition on the General page." = "你选的语音识别还没设置好。请在通用页的“语音识别”里设置，或者换一种。";

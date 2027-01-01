@@ -104,7 +104,7 @@ struct KorekoreAccountCard: View {
             }
         case "server":
             if let server = keys.recognition {
-                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's"), server: server, hasVoice: false,
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: false,
                                         refused: String(localized: "This server refused the key. Voice commands fail until it takes one: clear it and set it again.")) { server in
                     await saveServer("recognition", server)
                 }
@@ -124,8 +124,10 @@ struct KorekoreAccountCard: View {
                 KDivider()
                 row {
                     Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
-                    ForEach(reply.voices, id: \.self) { voice in
-                        Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
+                    HStack(spacing: 8) {
+                        ForEach(reply.voices, id: \.self) { voice in
+                            Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
+                        }
                     }
                 }
                 if reply.model.state == "failed" {
@@ -151,7 +153,7 @@ struct KorekoreAccountCard: View {
         case "server":
             if let server = keys.synthesis {
                 KDivider()
-                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's"), server: server, hasVoice: true,
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: true,
                                         refused: String(localized: "This server refused the key. Replies stay silent until it takes one: clear it and set it again.")) { server in
                     await saveServer("synthesis", server)
                 }

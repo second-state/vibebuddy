@@ -140,7 +140,7 @@ impl crate::App {
             "server" => {
                 if let Some(server) = &keys.recognition {
                     let refused = tr("This server refused the key. Voice commands fail until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("A server that works like OpenAI's", &[]), server, refused));
+                    items.push(self.kk_speech_server(client::SpeechServer::Recognition, tr("A server that works like OpenAI's, online or on this computer", &[]), server, refused));
                 }
             }
             // One newer than this App.
@@ -182,7 +182,7 @@ impl crate::App {
                 if let Some(server) = &keys.synthesis {
                     items.push(divider());
                     let refused = tr("This server refused the key. Replies stay silent until it takes one: clear it and set it again.", &[]);
-                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("A server that works like OpenAI's", &[]), server, refused));
+                    items.push(self.kk_speech_server(client::SpeechServer::Synthesis, tr("A server that works like OpenAI's, online or on this computer", &[]), server, refused));
                 }
             }
             // One newer than this App.
