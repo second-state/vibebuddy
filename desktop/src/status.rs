@@ -50,23 +50,18 @@ pub struct VibePlay {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Recognition {
-    /// `online` or `computer`.
+    /// `service` (VibeBuddy's), `groq`, `server` (the user's own) or `computer`.
     pub choice: String,
     pub model: VoiceModel,
 }
 
-impl Recognition {
-    pub fn on_computer(&self) -> bool {
-        self.choice == "computer"
-    }
-}
-
-/// What speaks the replies: a voice on this computer when `on`, else the Character's.
+/// What speaks the replies.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct ReplyVoice {
-    pub on: bool,
-    /// The one picked of `voices`, also while it is off.
+    /// `character`, `server` (the user's own) or `computer`.
+    pub way: String,
+    /// The one picked of this computer's `voices`.
     pub voice: String,
     pub voices: Vec<String>,
     pub model: VoiceModel,
@@ -755,11 +750,11 @@ mod tests {
         assert_eq!(status.voice_keys, None);
         assert_eq!(status.recognition, None, "an older daemon can only do it online");
         let recognition: Recognition = serde_json::from_str(r#"{"choice":"computer","model":{"state":"preparing","percent":42}}"#).expect("recognition");
-        assert!(recognition.on_computer());
+        assert_eq!(recognition.choice, "computer");
         assert_eq!(recognition.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         assert_eq!(status.reply_voice, None, "an older daemon has only the Character's voice");
-        let reply: ReplyVoice = serde_json::from_str(r#"{"on":true,"voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#).expect("reply voice");
-        assert!(reply.on && reply.voice == "linxi" && reply.voices.len() == 2);
+        let reply: ReplyVoice = serde_json::from_str(r#"{"way":"computer","voice":"linxi","voices":["suqing","linxi"],"model":{"state":"preparing","percent":42}}"#).expect("reply voice");
+        assert!(reply.way == "computer" && reply.voice == "linxi" && reply.voices.len() == 2);
         assert_eq!(reply.model, VoiceModel { state: "preparing".to_owned(), percent: Some(42), problem: None });
         let keys: VoiceKeys = serde_json::from_str(r#"{"elevenlabs": {"set": true, "refused": true}, "volc": {"set": false, "refused": false}}"#).expect("keys");
         assert_eq!(keys, VoiceKeys { elevenlabs: VoiceKey { set: true, refused: true }, volc: VoiceKey::default(), groq: None, recognition: None, synthesis: None });
