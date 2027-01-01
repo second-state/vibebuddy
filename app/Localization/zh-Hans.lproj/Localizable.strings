@@ -482,7 +482,6 @@
 "Clear" = "清除";
 "ElevenLabs refused your own key. Replies in its voices stay silent until you set another one." = "ElevenLabs 拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
 "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one." = "火山引擎拒绝了你自己的密钥。换一个密钥之前，用它的声音的回复不会出声。";
-"Groq refused your own key. Voice commands stop until you set another one." = "Groq 拒绝了你自己的密钥。换一个密钥之前，语音指令用不了。";
 "Couldn't save your own key: %@" = "保存自己的密钥失败：%@";
 "This server refused the key. Voice commands fail until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，语音指令用不了：请清除后重新设置。";
 "This server refused the key. Replies stay silent until it takes one: clear it and set it again." = "这个服务拒绝了密钥。在它接受密钥之前，回复不会出声：请清除后重新设置。";
@@ -496,7 +495,7 @@
 "Service" = "服务";
 "Uses your voice credit." = "使用你的语音额度。";
 "Sign in above to use it." = "请先在上面登录。";
-"Groq key, from console.groq.com" = "Groq 密钥（在 console.groq.com 申请）";
+"Fill in Groq's" = "填入 Groq 的地址";
 "A server that works like OpenAI's, online or on this computer" = "兼容 OpenAI 接口的服务，在线或在这台电脑上运行都可以";
 "No key and no sign-in, and your recordings stay here. Downloads about 77 MB once." = "不用密钥，不用登录，录音只留在这台电脑上。第一次使用要下载约 77 MB。";
 "Your own server" = "自己的服务";
@@ -634,7 +633,7 @@
 "Voice commands" = "语音指令";
 "Beta" = "体验版";
 "On while the daemon runs with VIBEBUDDY_RESIDENT_SESSION=1." = "daemon 带着 VIBEBUDDY_RESIDENT_SESSION=1 运行时一直开启。";
-"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service, to Groq with your own key, or to a speech recognition server you set, or stays on this computer: pick which on the General page." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务；填了自己的 Groq 密钥时发到 Groq，设了自己的语音识别服务时发到那里；也可以只留在这台电脑上，在通用页选择。";
+"Hold K0 on the box and ask. Codex or Claude Code on this computer answers, with your own account or key, and the buddy speaks the reply. Your voice goes to VibeBuddy's voice service or a speech recognition server you set, or stays on this computer: pick which on the General page." = "按住盒子上的 K0 提问。由这台电脑上的 Codex 或 Claude Code 用你自己的账号或密钥回答，再由伙伴念出来。你的语音会发到 VibeBuddy 的语音服务，或者你自己设的语音识别服务，也可以只留在这台电脑上，在通用页选择。";
 "Your drawings · voice: %@" = "你的画 · 声音：%@";
 "Production" = "正式";
 "Staging" = "测试";

@@ -1,17 +1,16 @@
 //! Speech recognition for voice commands (ADR-0017): a recorded turn, as a WAV file, in; its text out.
 //!
-//! There are three ways online ([`Way`]; ADR-0024, ADR-0029), besides this computer's own ([`crate::local_speech`]).
-//! The user picks one in the App ([`crate::recognition`]), and a recording goes only there. Until they pick, it is the
-//! first of these that is set up:
+//! There are two ways online ([`Way`]; ADR-0024, ADR-0029, ADR-0031), besides this computer's own
+//! ([`crate::local_speech`]). The user picks one in the App ([`crate::recognition`]), and a recording goes only there.
+//! Until they pick, it is the first of these that is set up:
 //!
-//! 1. The user's own OpenAI-compatible server, set in the App with its address and model, and a key if it takes one
-//!    ([`crate::voice_keys::Endpoint`]). A recording goes nowhere else, even when the server fails.
-//! 2. The user's own Groq key, set in the App with their other own keys ([`crate::voice_keys`]). It is read at each
-//!    turn, so a key set or cleared takes effect at once. The daemon calls Groq with it directly.
-//! 3. When the computer is signed in: our voice service in `vibebuddy-cloud`, `POST {base}/v1/voice/transcribe` with
+//! 1. The user's own OpenAI-compatible server, Groq's or another, set in the App with its address and model, and a key
+//!    if it takes one ([`crate::voice_keys::Endpoint`]). A recording goes nowhere else, even when the server fails.
+//! 2. When the computer is signed in: our voice service in `vibebuddy-cloud`, `POST {base}/v1/voice/transcribe` with
 //!    the account's session (docs/api.md), at the account's base ([`crate::synthesis::service_base`]). The service
 //!    calls Token Station with the account's Token Station key, which never comes to the computer.
-//! 4. Else the box is told `own_key` (SET VOICE KEY).
+//!
+//! When the way isn't set up, the box is told `own_key` (SET VOICE KEY).
 //!
 //! A 403 `{"reason":"own_key"}` from the service (no voice credit left) is told to the box as `own_key` too, and the
 //! turn is not tried again. Keys are never logged.
@@ -20,14 +19,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tracing::{info, warn};
+use tracing::info;
 
 use crate::account::Account;
-use crate::voice_keys::{KeyStatus, Provider, Service, VoiceKeys};
+use crate::voice_keys::{Service, VoiceKeys};
 
-/// Groq's OpenAI-compatible API, for the user's own Groq key.
-const GROQ_URL: &str = "https://api.groq.com/openai/v1";
-const GROQ_MODEL: &str = "whisper-large-v3-turbo";
 /// Whisper often writes Mandarin in traditional characters, which the box's font doesn't have. It takes the prompt as
 /// what was said before and follows its style, so a plain sentence in simplified Chinese makes it write simplified,
 /// and the English half keeps English as English. Not an instruction: Whisper can't follow one, and may echo the prompt
@@ -71,7 +67,7 @@ pub trait Recognizer: Send + Sync {
     fn recognize(&self, wav: &[u8]) -> Result<Transcript, RecognitionError>;
 
     /// Why it can't be asked now, as `voice.available` says it (docs/protocol.md): `own_key` when there is no own
-    /// server, no own Groq key that works and no signed-in account. None when it can be asked.
+    /// server and no signed-in account. None when it can be asked.
     fn refusal(&self) -> Option<&'static str> {
         None
     }
@@ -151,7 +147,7 @@ fn named(reason: &'static str) -> RecognitionError {
 /// The user's own server, as errors name it: its address may be private, so it stays out of the log and off the box.
 const OWN_SERVER: &str = "your speech recognition server";
 
-/// An OpenAI-compatible `POST …/audio/transcriptions`: Groq's with the user's own key, or the user's own server.
+/// An OpenAI-compatible `POST …/audio/transcriptions`, on the user's own server.
 struct OpenAi<'a> {
     /// What errors call it.
     name: &'a str,
@@ -205,8 +201,6 @@ impl OpenAi<'_> {
 pub enum Way {
     /// Our voice service, when signed in.
     Service,
-    /// Groq, with the user's own key.
-    Groq,
     /// The user's own server.
     Server,
 }
@@ -214,7 +208,6 @@ pub enum Way {
 /// Speech recognition online, by any of its ways. As a [`Recognizer`] it uses the one that is set up.
 pub struct Recognition {
     keys: Arc<VoiceKeys>,
-    groq_url: String,
     /// None when the service is switched off (`VIBEBUDDY_TTS_BASE_URL=off`).
     service: Option<VoiceService>,
 }
@@ -222,12 +215,7 @@ pub struct Recognition {
 impl Recognition {
     /// The way used until the user picks one.
     pub fn unpicked(&self) -> Way {
-        let set = self.keys.status();
-        match (set.recognition.set, set.groq.set) {
-            (true, _) => Way::Server,
-            (false, true) => Way::Groq,
-            (false, false) => Way::Service,
-        }
+        if self.keys.status().recognition.set { Way::Server } else { Way::Service }
     }
 
     /// The service when it can be asked: there is one, and the account is signed in.
@@ -253,7 +241,6 @@ impl Recognition {
     pub fn recognize_by(&self, way: Way, wav: &[u8]) -> Result<Transcript, RecognitionError> {
         match way {
             Way::Server => self.own_server(&self.keys.endpoint(Service::Recognition).ok_or_else(|| named("own_key"))?, wav),
-            Way::Groq => self.groq(&self.keys.key(Provider::Groq).ok_or_else(|| named("own_key"))?, wav),
             Way::Service => {
                 let (service, token) = self.service_token().ok_or_else(|| named("own_key"))?;
                 service.recognize(wav, &token)
@@ -261,27 +248,13 @@ impl Recognition {
         }
     }
 
-    /// Why `way` can't be asked now: it isn't set up, or Groq refused the key.
+    /// Why `way` can't be asked now: it isn't set up.
     pub fn refusal_by(&self, way: Way) -> Option<&'static str> {
         let usable = match way {
             Way::Server => self.keys.endpoint(Service::Recognition).is_some(),
-            Way::Groq => self.keys.status().groq == KeyStatus { set: true, refused: false },
             Way::Service => self.service_token().is_some(),
         };
         (!usable).then_some("own_key")
-    }
-
-    fn groq(&self, key: &str, wav: &[u8]) -> Result<Transcript, RecognitionError> {
-        let groq = OpenAi { name: "Groq", url: format!("{}/audio/transcriptions", self.groq_url), model: GROQ_MODEL, key: Some(key) };
-        let (status, body) = groq.send(wav)?;
-        // A refused key stays refused until the user sets another; the box is told to set one.
-        let refused = matches!(status, 401 | 403);
-        self.keys.refused(Provider::Groq, refused);
-        if refused {
-            warn!(status, "Groq refused the user's own key");
-            return Err(named("own_key"));
-        }
-        Ok(groq.parse(status, &body)?)
     }
 }
 
@@ -329,14 +302,14 @@ fn send_to(request: HttpRequest, host: &str) -> Result<(u16, String), String> {
     Ok((status, body))
 }
 
-/// The ways online: the user's own server and Groq key in `keys`, and our voice service at the account's base, with its session.
+/// The ways online: the user's own server in `keys`, and our voice service at the account's base, with its session.
 pub fn new(session: Arc<Account>, keys: Arc<VoiceKeys>) -> Arc<Recognition> {
     let service = session.base().map(|base_url| VoiceService { base_url, session });
     match &service {
-        Some(service) => info!(base_url = %service.base_url, "speech recognition: your own server or Groq key, else the voice service"),
-        None => info!("speech recognition: your own server or Groq key"),
+        Some(service) => info!(base_url = %service.base_url, "speech recognition: your own server, else the voice service"),
+        None => info!("speech recognition: your own server"),
     }
-    Arc::new(Recognition { keys, groq_url: GROQ_URL.to_owned(), service })
+    Arc::new(Recognition { keys, service })
 }
 
 #[cfg(test)]
@@ -393,42 +366,23 @@ mod tests {
         }
     }
 
-    /// The recognizer as the daemon builds it, with Groq at `groq` and our service at `service`; signed in with
-    /// `token`, if any; with an own Groq `key`, if any.
-    fn rig(tag: &str, groq: &str, service: Option<&str>, token: Option<&str>, key: Option<&str>) -> Rig {
+    /// The recognizer as the daemon builds it, with our service at `service`, signed in with `token`, if any.
+    fn rig(tag: &str, service: Option<&str>, token: Option<&str>) -> Rig {
         let dir = crate::voice_keys::tests::scratch(&format!("speech-{tag}"));
         let session = Arc::new(match token {
             Some(token) => crate::account::signed_in_for_tests(&dir, token),
             None => crate::account::Account::new(None, Some(&dir), 7331),
         });
         let keys = Arc::new(VoiceKeys::new(Some(&dir)));
-        if let Some(key) = key {
-            keys.set(&[(Provider::Groq, Some(key.to_owned()))]).unwrap();
-        }
         let service = service.map(|base_url| VoiceService { base_url: base_url.to_owned(), session: session.clone() });
-        Rig { recognition: Recognition { keys, groq_url: groq.to_owned(), service }, session, dir }
-    }
-
-    #[test]
-    fn a_groq_key_goes_to_groq_and_not_to_our_service() {
-        let (groq, groq_seen) = serve(vec![(200, r#"{"text":" 几点了 ","language":"zh"}"#)]);
-        let rig = rig("groq", &groq, Some(NOWHERE), Some("tok_session"), Some("gsk_test"));
-        assert_eq!(rig.recognition.refusal(), None);
-        let heard = rig.recognition.recognize(b"RIFFwav").unwrap();
-        assert_eq!(heard, Transcript { text: "几点了".to_owned(), language: Some("zh".to_owned()) });
-        let request = groq_seen.lock().unwrap()[0].clone();
-        assert!(request.starts_with("POST /audio/transcriptions"), "{request}");
-        assert!(request.to_ascii_lowercase().contains("authorization: bearer gsk_test"), "{request}");
-        assert!(!request.contains("tok_session"), "the session never goes to Groq");
-        assert!(request.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n") && request.contains("RIFFwav"), "{request}");
-        assert!(request.contains("name=\"prompt\"\r\n\r\n好的，我们开始吧。OK, let's get started.\r\n"), "simplified Chinese is asked for: {request}");
+        Rig { recognition: Recognition { keys, service }, session, dir }
     }
 
     #[test]
     fn a_server_of_the_users_own_hears_every_command_and_nothing_else_does() {
         let (own, seen) = serve(vec![(200, r#"{"text":" 你好 "}"#), (401, "{}"), (500, r#"{"error":{"message":"no such model"}}"#), (200, r#"{"text":"back"}"#)]);
-        // Port 9 has no listener: a fall back to Groq or our service would be an error that names them.
-        let rig = rig("own-server", NOWHERE, Some(NOWHERE), Some("tok_session"), Some("gsk_test"));
+        // Port 9 has no listener: a fall back to our service would be an error that names it.
+        let rig = rig("own-server", Some(NOWHERE), Some("tok_session"));
         let endpoint = crate::voice_keys::tests::endpoint(&format!("{own}/v1"), None, None);
         rig.recognition.keys.change(&[], &[(Service::Recognition, Some(endpoint))]).unwrap();
         assert_eq!(rig.recognition.refusal(), None);
@@ -436,12 +390,13 @@ mod tests {
         let request = seen.lock().unwrap()[0].clone();
         assert!(request.starts_with("POST /v1/audio/transcriptions HTTP/1.1\r\n"), "{request}");
         assert!(request.contains("name=\"model\"\r\n\r\nsome-model\r\n") && request.contains("RIFFwav"), "{request}");
-        assert!(!request.to_ascii_lowercase().contains("authorization") && !request.contains("gsk_test") && !request.contains("tok_session"), "{request}");
+        assert!(request.contains("name=\"prompt\"\r\n\r\n好的，我们开始吧。OK, let's get started.\r\n"), "simplified Chinese is asked for: {request}");
+        assert!(!request.to_ascii_lowercase().contains("authorization") && !request.contains("tok_session"), "{request}");
 
         // Turned away, it shows so in the App, and voice stays offered: the next command asks again.
         let refused = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert_eq!((refused.reason, refused.message.as_str()), ("unavailable", "your speech recognition server refused the key (401)"));
-        assert!(rig.recognition.keys.status().recognition.refused && !rig.recognition.keys.status().groq.refused);
+        assert!(rig.recognition.keys.status().recognition.refused);
         assert_eq!(rig.recognition.refusal(), None);
         let failed = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert_eq!(failed.message, "your speech recognition server answered 500: no such model");
@@ -459,28 +414,15 @@ mod tests {
         let error = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert!(error.message.starts_with("calling your speech recognition server: ") && !error.message.contains("127.0.0.1"), "{error}");
 
-        // Cleared, the Groq key is used again.
+        // Cleared, our service is used again.
         rig.recognition.keys.change(&[], &[(Service::Recognition, None)]).unwrap();
-        assert!(rig.recognition.recognize(b"RIFF").unwrap_err().message.contains("Groq"));
+        assert!(!rig.recognition.recognize(b"RIFF").unwrap_err().message.contains("your speech recognition server"));
     }
 
     #[test]
-    fn a_refused_groq_key_asks_for_another_and_does_not_fall_back_to_our_service() {
-        let (groq, _) = serve(vec![(401, "{}")]);
-        let rig = rig("groq-refused", &groq, Some(NOWHERE), Some("tok"), Some("gsk_bad"));
-        let error = rig.recognition.recognize(b"RIFF").unwrap_err();
-        assert_eq!(error.reason, "own_key");
-        assert!(!error.message.contains("gsk_bad"));
-        assert!(rig.recognition.keys.status().groq.refused);
-        assert_eq!(rig.recognition.refusal(), Some("own_key"), "not our service while the key is refused");
-        rig.recognition.keys.set(&[(Provider::Groq, Some("gsk_other".to_owned()))]).unwrap();
-        assert_eq!(rig.recognition.refusal(), None);
-    }
-
-    #[test]
-    fn without_a_groq_key_and_signed_in_it_goes_to_our_service_with_the_session() {
+    fn without_an_own_server_and_signed_in_it_goes_to_our_service_with_the_session() {
         let (service, seen) = serve(vec![(200, r#"{"text":" 你好 ","language":"chinese"}"#)]);
-        let rig = rig("service", NOWHERE, Some(&format!("{service}/")), Some("tok_abc"), None);
+        let rig = rig("service", Some(&format!("{service}/")), Some("tok_abc"));
         assert_eq!(rig.recognition.refusal(), None);
         let heard = rig.recognition.recognize(b"RIFFwav").unwrap();
         assert_eq!(heard, Transcript { text: "你好".to_owned(), language: Some("chinese".to_owned()) });
@@ -492,15 +434,15 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_with_no_groq_key_the_box_is_told_own_key_and_nothing_is_sent() {
+    fn signed_out_with_no_server_the_box_is_told_own_key_and_nothing_is_sent() {
         // Port 9 has no listener: a call would fail as unavailable, not as own_key.
-        let rig = rig("signed-out", NOWHERE, Some(NOWHERE), None, None);
+        let rig = rig("signed-out", Some(NOWHERE), None);
         assert_eq!(rig.recognition.refusal(), Some("own_key"));
         let error = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert_eq!(error.reason, "own_key");
-        assert_eq!(error.message, "Set a Groq key on the computer to talk to me.");
+        assert_eq!(error.message, "Set up voice on the computer to talk to me.");
         // Nor with the service switched off.
-        let off = self::rig("service-off", NOWHERE, None, Some("tok"), None);
+        let off = self::rig("service-off", None, Some("tok"));
         assert_eq!(off.recognition.refusal(), Some("own_key"));
         assert_eq!(off.recognition.recognize(b"RIFF").unwrap_err().reason, "own_key");
     }
@@ -508,7 +450,7 @@ mod tests {
     #[test]
     fn own_key_from_our_service_is_a_refusal_that_is_not_retried() {
         let (service, seen) = serve(vec![(403, r#"{"reason":"own_key"}"#), (200, r#"{"text":"later"}"#)]);
-        let rig = rig("service-own-key", NOWHERE, Some(&service), Some("tok"), None);
+        let rig = rig("service-own-key", Some(&service), Some("tok"));
         let error = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert_eq!(error.reason, "own_key");
         assert_eq!(seen.lock().unwrap().len(), 1, "asked once");
@@ -522,7 +464,7 @@ mod tests {
     #[test]
     fn a_rate_limit_from_our_service_is_a_plain_failure_and_a_401_signs_out() {
         let (service, _) = serve(vec![(429, "rate limited"), (401, r#"{"error":"unauthorized"}"#)]);
-        let rig = rig("service-429", NOWHERE, Some(&service), Some("tok"), None);
+        let rig = rig("service-429", Some(&service), Some("tok"));
         let limited = rig.recognition.recognize(b"RIFF").unwrap_err();
         assert_eq!(limited.reason, "unavailable", "{limited}");
         assert!(limited.message.contains("429"), "{limited}");
@@ -541,10 +483,10 @@ mod tests {
     }
 
     #[test]
-    fn groq_errors_say_what_groq_said() {
-        let groq = OpenAi { name: "Groq", url: String::new(), model: GROQ_MODEL, key: None };
-        assert_eq!(groq.parse(400, r#"{"error":{"message":"bad file"}}"#).unwrap_err(), "Groq answered 400: bad file");
-        assert!(groq.parse(502, "<html>").is_err());
+    fn errors_say_what_the_server_said() {
+        let server = OpenAi { name: OWN_SERVER, url: String::new(), model: "whisper-1", key: None };
+        assert_eq!(server.parse(400, r#"{"error":{"message":"bad file"}}"#).unwrap_err(), "your speech recognition server answered 400: bad file");
+        assert!(server.parse(502, "<html>").is_err());
         assert_eq!(VoiceService::parse(502, "recognition failed\n").unwrap_err(), "the voice service answered 502: recognition failed");
     }
 }

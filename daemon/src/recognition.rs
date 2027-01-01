@@ -1,5 +1,5 @@
-//! Which speech recognition hears voice commands: one of the ways online ([`crate::speech`]: our voice service, Groq
-//! with the user's own key, or the user's own server), or this computer ([`crate::local_speech`]). The user picks in
+//! Which speech recognition hears voice commands: one of the ways online ([`crate::speech`]: our voice service,
+//! or the user's own server), or this computer ([`crate::local_speech`]). The user picks in
 //! the App; until they do, it is the way online that is set up. What they pick is the only one used: a recording meant
 //! to stay on the computer never goes online because the models aren't ready.
 //!
@@ -24,8 +24,6 @@ const FILE: &str = "recognition.json";
 pub enum Choice {
     /// Our voice service.
     Service,
-    /// Groq, with the user's own key.
-    Groq,
     /// The user's own server.
     Server,
     /// The models on this computer.
@@ -36,7 +34,6 @@ impl From<Way> for Choice {
     fn from(way: Way) -> Self {
         match way {
             Way::Service => Self::Service,
-            Way::Groq => Self::Groq,
             Way::Server => Self::Server,
         }
     }
@@ -47,7 +44,6 @@ impl Choice {
     fn way(self) -> Option<Way> {
         match self {
             Self::Service => Some(Way::Service),
-            Self::Groq => Some(Way::Groq),
             Self::Server => Some(Way::Server),
             Self::Computer => None,
         }
@@ -195,7 +191,7 @@ pub fn transcribe(arguments: &[String], online: impl FnOnce() -> Arc<dyn Recogni
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::voice_keys::{Provider, Service, VoiceKeys};
+    use crate::voice_keys::{Service, VoiceKeys};
 
     #[test]
     fn the_choice_is_kept_and_only_what_is_picked_is_used() {
@@ -212,27 +208,25 @@ mod tests {
         // Until the user picks, what is set up.
         let recognition = new();
         assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Service, None));
-        keys.set(&[(Provider::Groq, Some("gsk_test".to_owned()))]).unwrap();
-        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Groq, None));
         let server = crate::voice_keys::tests::endpoint("http://127.0.0.1:9/v1", None, None);
         keys.change(&[], &[(Service::Recognition, Some(server))]).unwrap();
         assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Server, None));
 
-        // Picked, that one only: with a server and a signed-in account, Groq without a key asks for one.
-        recognition.choose(Choice::Groq).unwrap();
-        keys.set(&[(Provider::Groq, None)]).unwrap();
-        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Groq, Some("own_key")));
+        // Picked, that one only: signed in, a server that isn't set asks for one.
+        recognition.choose(Choice::Server).unwrap();
+        keys.change(&[], &[(Service::Recognition, None)]).unwrap();
+        assert_eq!((recognition.status().choice, recognition.refusal()), (Choice::Server, Some("own_key")));
         assert_eq!(recognition.recognize(b"").unwrap_err().reason, "own_key");
         recognition.choose(Choice::Computer).unwrap();
         assert_eq!(recognition.refusal(), Some("not_ready"));
         assert!(recognition.recognize(b"").is_err());
 
         let again = new();
-        assert_eq!((again.status().choice, again.status().online), (Choice::Computer, Choice::Groq), "it outlives the daemon, and so does the way online to go back to");
+        assert_eq!((again.status().choice, again.status().online), (Choice::Computer, Choice::Server), "it outlives the daemon, and so does the way online to go back to");
         again.choose(Choice::Service).unwrap();
         assert_eq!((again.status().choice, again.refusal(), again.status().model), (Choice::Service, None, ModelStatus::default()));
         std::fs::write(dir.join(FILE), "nonsense").unwrap();
-        assert_eq!(new().status().choice, Choice::Server);
+        assert_eq!(new().status().choice, Choice::Service);
         assert!(Recognition::new(None, speech::new(account.clone(), keys.clone()), None).choose(Choice::Computer).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }

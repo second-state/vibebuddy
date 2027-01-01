@@ -213,9 +213,8 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
-    /// Sets the user's own key for a provider, `elevenlabs` or `volc` for spoken replies, `groq` for speech
-    /// recognition (nil clears it). The daemon
-    /// never sends it back; the status says it is set.
+    /// Sets the user's own key for a provider, `elevenlabs` or `volc` (nil clears it). The
+    /// daemon never sends it back; the status says it is set.
     func setVoiceKey(_ provider: String, _ key: String?) async throws {
         try await putVoiceKeys([provider: key.map { $0 as Any } ?? NSNull()])
     }
@@ -245,7 +244,7 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
-    /// Picks what hears voice commands: `service`, `groq`, `server`, or `computer`, whose download this starts.
+    /// Picks what hears voice commands: `service`, `server`, or `computer`, whose download this starts.
     func setRecognition(_ choice: String) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["choice": choice])
         var request = request("/v1/recognition", method: "PUT", body: body, contentType: "application/json")

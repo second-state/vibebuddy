@@ -305,12 +305,15 @@ pub async fn set_anthropic_key(key: Option<String>) -> Result<ResidentInfo, Stri
     resident_setting(request).await
 }
 
-/// A provider the user can give their own key for (ADR-0023, ADR-0032): of spoken replies, or Groq for speech recognition.
+/// Groq's speech recognition, which works like OpenAI's, as a server of the user's own.
+pub const GROQ_URL: &str = "https://api.groq.com/openai/v1";
+pub const GROQ_MODEL: &str = "whisper-large-v3-turbo";
+
+/// A provider of spoken replies the user can give their own key for (ADR-0023, ADR-0032).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyProvider {
     ElevenLabs,
     Volc,
-    Groq,
     Qwen,
 }
 
@@ -320,7 +323,6 @@ impl KeyProvider {
         match self {
             Self::ElevenLabs => "elevenlabs",
             Self::Volc => "volc",
-            Self::Groq => "groq",
             Self::Qwen => "qwen",
         }
     }
@@ -400,7 +402,7 @@ async fn put_voice_keys(change: serde_json::Value) -> Result<(), String> {
     Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
 }
 
-/// Picks what hears voice commands: `service`, `groq`, `server`, or `computer`, whose download this starts.
+/// Picks what hears voice commands: `service`, `server`, or `computer`, whose download this starts.
 pub async fn set_recognition(choice: String) -> Result<(), String> {
     let request = reqwest::Client::new().put(format!("{BASE}/v1/recognition")).json(&serde_json::json!({"choice": choice}));
     let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;

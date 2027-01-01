@@ -356,11 +356,11 @@ mod tests {
         let dir = scratch("qwen-settings");
         let keys = VoiceKeys::new(Some(&dir));
         assert_eq!(keys.status().qwen, Status::default());
-        keys.set(&[(crate::voice_keys::Provider::Groq, Some("gsk".to_owned()))]).unwrap();
+        keys.set(&[(crate::voice_keys::Provider::Volc, Some("volc".to_owned()))]).unwrap();
         keys.set_qwen(change(json!({"key": "sk-secret", "region": "international", "voice": VOICES[4]}))).unwrap();
         let again = VoiceKeys::new(Some(&dir));
         assert_eq!(serde_json::to_value(again.status().qwen).unwrap(), json!({"set": true, "refused": false, "region": "international", "voice": VOICES[4], "voices": VOICES}));
-        assert_eq!((again.qwen_key().as_deref(), again.key(crate::voice_keys::Provider::Groq).as_deref()), (Some("sk-secret"), Some("gsk")));
+        assert_eq!((again.qwen_key().as_deref(), again.key(crate::voice_keys::Provider::Volc).as_deref()), (Some("sk-secret"), Some("volc")));
         again.set_qwen(change(json!({"key": null}))).unwrap();
         let status = again.status().qwen;
         assert_eq!((status.set, status.region, status.voice.as_str()), (false, Region::International, VOICES[4]));

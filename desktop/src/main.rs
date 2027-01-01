@@ -281,7 +281,7 @@ enum Message {
     ClearOwnKey(client::KeyProvider),
     /// The daemon took the key, or didn't; whether it is set comes with the next status.
     OwnKeySaved(client::KeyProvider, Result<(), String>),
-    /// What hears voice commands: `service`, `groq`, `server` or `computer`.
+    /// What hears voice commands: `service`, `server` or `computer`.
     PickRecognition(String),
     RecognitionPicked(Result<(), String>),
     SpeechServerDraft(client::SpeechServer, client::SpeechServerDraft),
@@ -404,7 +404,7 @@ struct App {
     /// Bumped by each new watch for the Paid plan, so an older one stops.
     plan_watch: u32,
     /// The own keys being typed, by provider; cleared once the daemon has one, and never filled from the daemon.
-    own_key_drafts: [String; 4],
+    own_key_drafts: [String; 3],
     /// The speech servers being typed, the same way.
     speech_server_drafts: [client::SpeechServerDraft; 2],
     /// The outcome of the last action, shown at the bottom of the window.
