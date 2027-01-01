@@ -241,7 +241,7 @@ impl Recognizer for LocalRecognizer {
             return Err("Speech recognition on the computer isn't ready.".to_owned().into());
         };
         let (samples, rate) = parse_wav(wav)?;
-        let audio = audible(resample(&samples, rate));
+        let audio = audible(without_hum(resample(&samples, rate)));
         // Nothing said: the language identifier finds no speech.
         let Some((language, _)) = loaded.language.detect(&audio, &["zh", "en"]) else { return Ok(Transcript::default()) };
         let models = if language == "en" { &loaded.english } else { &loaded.chinese };
@@ -311,6 +311,30 @@ fn parse_wav(file: &[u8]) -> Result<(Vec<f32>, u32), String> {
         at = at.saturating_add(8 + size + size % 2);
     }
     Err("the WAV file has no data".to_owned())
+}
+
+/// Without what is below speech: a 4th-order Butterworth high-pass at 120 Hz. The box can record mains hum 20 dB louder
+/// than the voice, and then the voice activity detector finds no speech. Before [`audible`], which would otherwise
+/// measure the hum.
+fn without_hum(mut samples: Vec<f32>) -> Vec<f32> {
+    const CUTOFF: f64 = 120.0;
+    let (sin, cos) = (std::f64::consts::TAU * CUTOFF / f64::from(RATE)).sin_cos();
+    // The quality of each of its two second-order sections.
+    for q in [0.541_196_1, 1.306_563] {
+        let alpha = sin / (2.0 * q);
+        let scale = 1.0 / (1.0 + alpha);
+        let (b0, b1) = ((1.0 + cos) / 2.0 * scale, -(1.0 + cos) * scale);
+        let (a1, a2) = (-2.0 * cos * scale, (1.0 - alpha) * scale);
+        let (mut z1, mut z2) = (0.0, 0.0);
+        for sample in &mut samples {
+            let x = f64::from(*sample);
+            let y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b0 * x - a2 * y;
+            *sample = y as f32;
+        }
+    }
+    samples
 }
 
 /// Centred, and brought up to an ordinary level when it is quieter: the voice activity detector takes a voice below
@@ -387,6 +411,18 @@ mod tests {
         assert!((loudness(&audible(at(0.5))) - 0.1768).abs() < 0.001, "ordinary, its offset gone");
         assert_eq!(audible(vec![0.0; 100]), vec![0.0; 100]);
         assert!(audible(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn mains_hum_is_taken_out_and_speech_kept() {
+        let at = |hertz| without_hum(tone(hertz, RATE).iter().map(|sample| f32::from(*sample) / 32768.0).collect());
+        let decibels = |hertz| 20.0 * (loudness(&at(hertz)) / 0.3536).log10();
+        assert!(decibels(50.0) < -30.0, "{}", decibels(50.0));
+        assert!((decibels(120.0) + 3.0).abs() < 0.1, "{}", decibels(120.0));
+        for hertz in [300.0, 1_000.0, 4_000.0] {
+            assert!(decibels(hertz).abs() < 0.1, "{hertz} Hz: {}", decibels(hertz));
+        }
+        assert!(without_hum(Vec::new()).is_empty());
     }
 
     #[test]
