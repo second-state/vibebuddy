@@ -71,7 +71,7 @@ The one-time 1 dollar of voice credit an account gets when it first uses our voi
 _Avoid_: free credit, trial, bonus
 
 **Own key (自己的密钥)**:
-A key the user has with a speech provider: Groq for speech recognition, ElevenLabs or Volcano Engine for spoken replies and lines. The user sets it in the App, and it is kept only on the computer. The daemon calls the provider with it directly; it never reaches us. A computer holds no other key for voice, except one for a speech server of the user's own.
+A key the user has with a speech provider: ElevenLabs or Volcano Engine, for spoken replies and lines. The user sets it in the App, and it is kept only on the computer. The daemon calls the provider with it directly; it never reaches us. A computer holds no other key for voice, except one for a speech server of the user's own, which may be Groq's.
 _Avoid_: token, BYOK (fine in code, not in the UI), API key on its own (the Anthropic API key is another one)
 
 **Own speech server (自己的语音服务)**:

@@ -73,11 +73,11 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
  "updates":{"enabled":true,"last_check":"2026-10-21T13:51:00+08:00"},
  "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
- "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
+ "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},
    "recognition":{"set":false,"refused":false},
    "synthesis":{"set":true,"refused":false,"url":"http://127.0.0.1:8880/v1","model":"kokoro","voice":"af_sky"}},
- "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
- "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
+ "recognition":{"choice":"computer","online":"service","model":{"state":"preparing","percent":42}},
+ "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
@@ -149,17 +149,32 @@ fn draw_the_korekore_pages() {
     save("page-device-tall", (954.0, 1500.0), element);
     app.vibeplay_pairing = None;
     app.vibeplay_code.clear();
-    // The whole General page, down to the voice for replies: on, failed, and off without a key.
+    // The whole General page, for each way to recognize speech and to speak replies.
     app.tab = Section::General.tab();
-    for (name, on, state) in [("page-general-tall", true, "preparing"), ("page-general-voice-failed", true, "failed"), ("page-general-voice-off", false, "off")] {
+    let general = [
+        ("character", "service", "character", "off", true),
+        ("unset", "server", "character", "off", false),
+        ("server", "server", "server", "off", true),
+        ("computer", "computer", "computer", "preparing", true),
+        ("failed", "computer", "computer", "failed", true),
+    ];
+    for (name, choice, way, state, keyed) in general {
         let status = app.status.as_mut().expect("the sample");
-        let reply = status.reply_voice.as_mut().expect("the sample");
-        reply.on = on;
-        reply.model.state = state.to_owned();
-        reply.model.problem = Some("downloading mili-yomi-zh-q4_1.gguf: timed out".to_owned());
-        status.voice_keys.as_mut().expect("the sample").elevenlabs.set = on;
+        let (recognition, reply) = (status.recognition.as_mut().expect("the sample"), status.reply_voice.as_mut().expect("the sample"));
+        recognition.choice = choice.to_owned();
+        reply.way = way.to_owned();
+        for model in [&mut recognition.model, &mut reply.model] {
+            model.state = state.to_owned();
+            model.problem = Some("downloading the model: timed out".to_owned());
+        }
+        status.voice_keys.as_mut().expect("the sample").elevenlabs.set = keyed;
+        // As "Use Groq's address" leaves it.
+        app.speech_server_drafts[client::SpeechServer::Recognition as usize] = match name {
+            "server" => client::SpeechServerDraft { url: client::GROQ_URL.to_owned(), model: client::GROQ_MODEL.to_owned(), ..Default::default() },
+            _ => Default::default(),
+        };
         let element: Element<'_, Message> = app.view(iced::window::Id::unique());
-        save(name, (954.0, 1640.0), element);
+        save(&format!("page-general-{name}"), (954.0, 1400.0), element);
     }
     // The whole Character page, down to the grid's last row.
     app.tab = Section::Character.tab();

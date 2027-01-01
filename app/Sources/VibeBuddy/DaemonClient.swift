@@ -213,9 +213,8 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
-    /// Sets the user's own key for a provider, `elevenlabs` or `volc` for spoken replies, `groq` for speech
-    /// recognition (nil clears it). The daemon
-    /// never sends it back; the status says it is set.
+    /// Sets the user's own key for a provider, `elevenlabs` or `volc` (nil clears it). The
+    /// daemon never sends it back; the status says it is set.
     func setVoiceKey(_ provider: String, _ key: String?) async throws {
         try await putVoiceKeys([provider: key.map { $0 as Any } ?? NSNull()])
     }
@@ -235,9 +234,9 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
-    /// Picks what hears voice commands: a model on this computer, whose download this starts, or online.
-    func setRecognition(onComputer: Bool) async throws {
-        let body = try JSONSerialization.data(withJSONObject: ["choice": onComputer ? "computer" : "online"])
+    /// Picks what hears voice commands: `service`, `server`, or `computer`, whose download this starts.
+    func setRecognition(_ choice: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["choice": choice])
         var request = request("/v1/recognition", method: "PUT", body: body, contentType: "application/json")
         request.timeoutInterval = 10
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -245,11 +244,11 @@ struct DaemonClient {
         guard code == 200 else { throw DaemonError(message: DaemonClient.message(in: data) ?? String(localized: "The daemon answered \(code)")) }
     }
 
-    /// Has this computer speak the replies, whose model's download this starts, or the Character's voice again; or
-    /// picks which of this computer's voices does. What is nil stays.
-    func setReplyVoice(on: Bool? = nil, voice: String? = nil) async throws {
+    /// Picks what speaks the replies, `character`, `server` or `computer` (whose download this starts), or which of
+    /// this computer's voices. What is nil stays.
+    func setReplyVoice(way: String? = nil, voice: String? = nil) async throws {
         var change: [String: Any] = [:]
-        if let on { change["on"] = on }
+        if let way { change["way"] = way }
         if let voice { change["voice"] = voice }
         let body = try JSONSerialization.data(withJSONObject: change)
         var request = request("/v1/reply-voice", method: "PUT", body: body, contentType: "application/json")

@@ -85,17 +85,17 @@ public struct ActivitySummary: Codable, Equatable, Sendable {
     }
 }
 
-/// What hears voice commands: online, or a model on this computer (daemon/src/recognition.rs).
+/// What hears voice commands (daemon/src/recognition.rs).
 public struct RecognitionStatus: Codable, Equatable {
-    /// `online` or `computer`.
+    /// `service` (VibeBuddy's), `server` (the user's own) or `computer`.
     public var choice: String
+    /// The one of them online used now, or to go back to from this computer.
+    public var online: String
     public var model: ReplyVoiceStatus.Model
-    public init(choice: String, model: ReplyVoiceStatus.Model) { self.choice = choice; self.model = model }
-
-    public var onComputer: Bool { choice == "computer" }
+    public init(choice: String, online: String, model: ReplyVoiceStatus.Model) { self.choice = choice; self.online = online; self.model = model }
 }
 
-/// What speaks the replies: a voice on this computer when `on`, else the Character's (daemon/src/reply_voice.rs).
+/// What speaks the replies (daemon/src/reply_voice.rs).
 public struct ReplyVoiceStatus: Codable, Equatable {
     public struct Model: Codable, Equatable {
         /// `off`, `preparing`, `ready` or `failed`.
@@ -106,12 +106,15 @@ public struct ReplyVoiceStatus: Codable, Equatable {
         public var problem: String?
         public init(state: String, percent: Int? = nil, problem: String? = nil) { self.state = state; self.percent = percent; self.problem = problem }
     }
-    public var on: Bool
-    /// The one picked of `voices`, also while it is off.
+    /// `character`, `server` (the user's own) or `computer`.
+    public var way: String
+    /// The one of them online used now, or to go back to from this computer.
+    public var online: String
+    /// The one picked of this computer's `voices`.
     public var voice: String
     public var voices: [String]
     public var model: Model
-    public init(on: Bool, voice: String, voices: [String], model: Model) { self.on = on; self.voice = voice; self.voices = voices; self.model = model }
+    public init(way: String, online: String, voice: String, voices: [String], model: Model) { self.way = way; self.online = online; self.voice = voice; self.voices = voices; self.model = model }
 }
 
 /// The daemon says only whether each key is set, and whether its provider refused it; a key never comes back.
@@ -123,15 +126,12 @@ public struct VoiceKeysStatus: Codable, Equatable {
     }
     public var elevenlabs: Key
     public var volc: Key
-    /// For speech recognition; nil from a daemon before it.
-    public var groq: Key?
     /// Speech servers of the user's own (ADR-0029); nil from a daemon before them.
     public var recognition: Server?
     public var synthesis: Server?
-    public init(elevenlabs: Key, volc: Key, groq: Key? = nil, recognition: Server? = nil, synthesis: Server? = nil) {
+    public init(elevenlabs: Key, volc: Key, recognition: Server? = nil, synthesis: Server? = nil) {
         self.elevenlabs = elevenlabs
         self.volc = volc
-        self.groq = groq
         self.recognition = recognition
         self.synthesis = synthesis
     }

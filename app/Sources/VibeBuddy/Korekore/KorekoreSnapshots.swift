@@ -22,11 +22,11 @@ enum KorekoreSnapshots {
      "updates":{"enabled":true,"last_check":"2026-10-21T13:51:00+08:00","unsupported_app":false},
      "account":{"available":true,"signed_in":true,"github_id":1,"github_login":"kore-sample",
        "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
-     "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":false,"refused":false},
+     "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},
        "recognition":{"set":false,"refused":false},
        "synthesis":{"set":true,"refused":false,"model":"kokoro","voice":"af_sky"}},
-     "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
-     "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
+     "recognition":{"choice":"computer","online":"service","model":{"state":"preparing","percent":42}},
+     "reply_voice":{"way":"computer","online":"character","voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
      "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                   {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
      "activities":[{"agent":"claude-code","title":"CC:Add Chinese to the box","state":"working"},
@@ -141,6 +141,24 @@ enum KorekoreSnapshots {
         let cards: [(String, AnyView)] = [
             ("card-vibeplays", AnyView(KorekoreVibePlaysCard(model: model, vibeplays: status.vibeplays ?? [], pairing: "vg2", code: "4821"))),
         ]
+        // The account's and the voice settings, for each way to recognize speech and to speak replies.
+        let voices: [(String, String, String, String)] = [
+            ("character", "service", "character", "off"),
+            ("server", "server", "server", "off"), ("computer", "computer", "computer", "preparing"), ("failed", "computer", "computer", "failed"),
+        ]
+        for (name, choice, way, state) in voices {
+            var status = status
+            let ready = ReplyVoiceStatus.Model(state: state, percent: 42, problem: "downloading the model: timed out")
+            status.recognition = .init(choice: choice, online: "service", model: ready)
+            status.replyVoice?.way = way
+            status.replyVoice?.model = ready
+            model.showSample(status)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+            let hosting = NSHostingView(rootView: KorekoreAccountCard(model: model).frame(width: 660).padding(10).background(KorekoreTheme.Colors.backdrop))
+            window.setContentSize(hosting.fittingSize)
+            window.contentView = hosting
+            capture(window, as: "card-voice-\(name)", in: folder)
+        }
         for (name, view) in alerts + cards {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
             let hosting = NSHostingView(rootView: view.padding(10).background(KorekoreTheme.Colors.backdrop))

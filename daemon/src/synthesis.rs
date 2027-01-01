@@ -1,9 +1,10 @@
 //! Speech synthesis for spoken replies (ADR-0017): a reply's text in, an MP3 stream out, piece by piece as the
 //! service makes it.
 //!
-//! Behind [`Synthesizer`] so the backend can change. With an OpenAI-compatible speech server of the user's own
-//! ([`crate::voice_keys::Endpoint`], ADR-0029), every reply goes to it, in the voice the user picked there instead of
-//! the Character's, and nowhere else. Otherwise a voice from a provider the user has their own key for
+//! Behind [`Synthesizer`] so the backend can change; the user picks which one in the App ([`crate::reply_voice`]), and
+//! a reply goes only there. [`OwnServer`] is an OpenAI-compatible speech server of the user's own
+//! ([`crate::voice_keys::Endpoint`], ADR-0029), in the voice the user picked there instead of the Character's.
+//! [`Synthesis`] speaks in the Character's voice: one from a provider the user has their own key for
 //! ([`crate::voice_keys`]) goes straight to that provider, ElevenLabs or Volcano Engine, and never to the voice
 //! service; a provider refusing the key leaves that reply silent rather than spending the account's voice credit.
 //! Every other reply goes, when signed in, to our voice service in `vibebuddy-cloud`, `POST {base}/v1/voice/speak`
@@ -149,8 +150,13 @@ fn speech_request(endpoint: &Endpoint, text: &str) -> serde_json::Value {
     json!({"model": endpoint.model, "input": text, "voice": voice, "response_format": "wav"})
 }
 
-/// Spoken replies: from the user's own server, when they set one; else with the user's own key for the voice's provider, from that provider; else from the voice
-/// service, when there is one.
+/// Spoken replies from the user's own server, in the voice set with it.
+pub struct OwnServer {
+    pub keys: Arc<VoiceKeys>,
+}
+
+/// Spoken replies in the Character's voice: with the user's own key for the voice's provider, from that provider; else
+/// from the voice service, when there is one.
 pub struct Synthesis {
     service: Option<VoiceService>,
     keys: Arc<VoiceKeys>,
@@ -159,9 +165,9 @@ pub struct Synthesis {
     volc_url: String,
 }
 
-impl Synthesis {
+impl OwnServer {
     /// One piece of a reply from the user's own server; false when `on_audio` stopped it.
-    fn own_server(&self, endpoint: &Endpoint, text: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
+    fn speak(&self, endpoint: &Endpoint, text: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
         let agent = AGENT.get_or_init(|| crate::speech::agent(TIMEOUT));
         let mut request = agent.post(endpoint.call(Service::Synthesis)).header("Content-Type", "application/json");
@@ -183,7 +189,29 @@ impl Synthesis {
         }
         crate::reply_audio::forward(response.into_body().into_reader(), OWN_SERVER, on_audio)
     }
+}
 
+impl Synthesizer for OwnServer {
+    fn synthesize(&self, text: &str, _voice: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), String> {
+        let endpoint = self.keys.endpoint(Service::Synthesis).ok_or("no speech server is set")?;
+        for piece in split(text, MAX_TEXT) {
+            if !self.speak(&endpoint, piece, on_audio)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn speaks(&self, _voice: &str) -> bool {
+        self.keys.endpoint(Service::Synthesis).is_some()
+    }
+
+    fn spoken_in(&self, _voice: &str) -> String {
+        format!("own:{}", self.keys.endpoint(Service::Synthesis).and_then(|endpoint| endpoint.voice).unwrap_or_default())
+    }
+}
+
+impl Synthesis {
     /// One piece of a reply from `provider`, with the user's own key; false when `on_audio` stopped it.
     fn own(&self, provider: Provider, voice: &str, key: &str, text: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<bool, String> {
         static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
@@ -194,7 +222,6 @@ impl Synthesis {
                 let request = agent.post(&url).header("xi-api-key", key).header("Accept", "audio/mpeg");
                 ("ElevenLabs", request.header("Content-Type", "application/json").send(json!({"text": text, "model_id": ELEVENLABS_MODEL}).to_string().as_bytes()))
             }
-            Provider::Groq => unreachable!("no voice is from Groq"),
             Provider::Volc => {
                 // A speaker of the user's own carries the resource it answered on: `<speaker>#<resource>`.
                 let (speaker, resource) = voice.split_once('#').unwrap_or((voice, VOLC_RESOURCE_ID));
@@ -225,7 +252,6 @@ impl Synthesis {
         let reader = response.into_body().into_reader();
         match provider {
             Provider::ElevenLabs => forward(reader, name, on_audio),
-            Provider::Groq => unreachable!("no voice is from Groq"),
             Provider::Volc => forward_volc(reader, on_audio),
         }
     }
@@ -233,14 +259,6 @@ impl Synthesis {
 
 impl Synthesizer for Synthesis {
     fn synthesize(&self, text: &str, voice: &str, on_audio: &mut dyn FnMut(&[u8]) -> bool) -> Result<(), String> {
-        if let Some(endpoint) = self.keys.endpoint(Service::Synthesis) {
-            for piece in split(text, MAX_TEXT) {
-                if !self.own_server(&endpoint, piece, on_audio)? {
-                    break;
-                }
-            }
-            return Ok(());
-        }
         let own = Provider::of(voice).and_then(|(provider, id)| Some((provider, id, self.keys.key(provider)?)));
         let Some((provider, id, key)) = own else {
             return self.service.as_ref().ok_or("no voice service")?.synthesize(text, voice, on_audio);
@@ -253,19 +271,11 @@ impl Synthesizer for Synthesis {
         Ok(())
     }
 
-    /// With a server of the user's own, an own key for the voice's provider, or our service while signed in.
+    /// With an own key for the voice's provider, or our service while signed in.
     fn speaks(&self, voice: &str) -> bool {
         let signed_in = |service: &VoiceService| service.session.as_ref().is_none_or(|session| session.token().is_some());
-        self.keys.endpoint(Service::Synthesis).is_some()
-            || self.service.as_ref().is_some_and(signed_in)
+        self.service.as_ref().is_some_and(signed_in)
             || Provider::of(voice).is_some_and(|(provider, _)| self.keys.key(provider).is_some())
-    }
-
-    fn spoken_in(&self, voice: &str) -> String {
-        match self.keys.endpoint(Service::Synthesis) {
-            Some(endpoint) => format!("own:{}", endpoint.voice.unwrap_or_default()),
-            None => voice.to_owned(),
-        }
     }
 }
 
@@ -605,7 +615,7 @@ mod tests {
         }
     }
 
-    fn speak_with(synthesis: &Synthesis, voice: &str) -> (Result<(), String>, Vec<u8>) {
+    fn speak_with(synthesis: &dyn Synthesizer, voice: &str) -> (Result<(), String>, Vec<u8>) {
         let mut audio = Vec::new();
         let result = synthesis.synthesize("你好。", voice, &mut |piece| {
             audio.extend_from_slice(piece);
@@ -645,8 +655,7 @@ mod tests {
         let wav = crate::reply_audio::tests::tone(48_000, 1, false, Some(u32::MAX));
         let (own, server) = serve(chunked(&[&wav[..1000], &wav[1000..]], true));
         set(&own, Some("sk_server"));
-        // Nothing listens on port 9: a reply sent to the Character's provider or our service would fail.
-        let synthesis = synthesis(Some("http://127.0.0.1:9".to_owned()), keys.clone(), "http://127.0.0.1:9", "http://127.0.0.1:9");
+        let synthesis = OwnServer { keys: keys.clone() };
         assert!(synthesis.speaks("volc:zh_female_wanwanxiaohe_moon_bigtts"));
         assert_eq!(synthesis.spoken_in("elevenlabs:voice1"), "own:nova");
         let (result, audio) = speak_with(&synthesis, "elevenlabs:voice1");
@@ -672,10 +681,9 @@ mod tests {
         assert_eq!(speak_with(&synthesis, "elevenlabs:voice1").0.unwrap_err(), "your speech server answered 404: Model 'some-model' is not installed.");
         server.join().unwrap();
 
-        // Cleared, the Character has its own voice again.
+        // Cleared, there is nothing to speak with.
         keys.change(&[], &[(Service::Synthesis, None)]).unwrap();
-        assert_eq!(synthesis.spoken_in("elevenlabs:voice1"), "elevenlabs:voice1");
-        assert!(speak_with(&synthesis, "elevenlabs:voice1").0.unwrap_err().contains("ElevenLabs"));
+        assert!(!synthesis.speaks("elevenlabs:voice1") && speak_with(&synthesis, "elevenlabs:voice1").0.is_err());
     }
 
     #[test]

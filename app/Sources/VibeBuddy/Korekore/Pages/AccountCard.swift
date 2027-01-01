@@ -2,8 +2,9 @@ import KorekoreUI
 import SwiftUI
 import VibeBuddyCore
 
-/// The account (ADR-0018) and the user's own keys (ADR-0023), at the top of the General page: the design has no
-/// Account page or sidebar tile, so it sits with the other settings.
+/// The account (ADR-0018), then speech recognition and spoken replies, at the top of the General page: for each of the
+/// two, Online or this computer, and below only what the picked one needs. The design has no Account page or sidebar
+/// tile, so they sit with the other settings.
 struct KorekoreAccountCard: View {
     @ObservedObject var model: AppModel
     /// The browser is open on the sign-in page; cleared when the status says signed in.
@@ -39,76 +40,20 @@ struct KorekoreAccountCard: View {
                     row { KNote(String(localized: "Signing in isn't available in this version of VibeBuddy.")) }
                 }
             }
-            // A daemon older than own keys doesn't report them.
-            if let keys = model.status?.voiceKeys {
-                Text("Your own keys").font(.rounded(15)).padding(.leading, 4)
-                KRows {
-                    row {
-                        KNote(String(localized: "Your own keys work without signing in. With a key for spoken replies, each reply in that provider's voices goes straight to it, billed to your account there, and never through VibeBuddy."))
-                    }
-                    KDivider()
-                    KorekoreOwnKeyRow(title: "ElevenLabs", key: keys.elevenlabs,
-                                      refused: String(localized: "ElevenLabs refused your own key. Replies in its voices stay silent until you set another one.")) { key in
-                        await saveKey("elevenlabs", key)
-                    }
-                    if keys.showsVolc {
-                        KDivider()
-                        KorekoreOwnKeyRow(title: String(localized: "Volcano Engine"), key: keys.volc,
-                                          refused: String(localized: "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one.")) { key in
-                            await saveKey("volc", key)
-                        }
-                    }
-                    if let groq = keys.groq {
-                        KDivider()
-                        row {
-                            KNote(String(localized: "Groq turns your voice commands into text. With your own Groq key, from console.groq.com, your recordings go straight to Groq, billed to your account there. Without it or a server of your own, voice commands need this computer signed in, and they use your voice credit."))
-                        }
-                        KDivider()
-                        KorekoreOwnKeyRow(title: "Groq", key: groq,
-                                          refused: String(localized: "Groq refused your own key. Voice commands stop until you set another one.")) { key in
-                            await saveKey("groq", key)
-                        }
-                    }
-                    // A daemon older than speech servers doesn't report them.
-                    if let recognition = keys.recognition {
-                        KDivider()
-                        row {
-                            KNote(String(localized: "Or use a speech recognition server of your own: any service that works like OpenAI's, or one on this computer. While it is set, your recordings go only there, and a Groq key isn't used."))
-                        }
-                        KDivider()
-                        KorekoreSpeechServerRow(title: String(localized: "Your own speech recognition"), server: recognition, hasVoice: false,
-                                                refused: String(localized: "This server refused the key. Voice commands fail until it takes one: clear it and set it again.")) { server in
-                            await saveServer("recognition", server)
-                        }
-                    }
-                    if let synthesis = keys.synthesis {
-                        KDivider()
-                        row {
-                            KNote(String(localized: "Spoken replies use the character's voice. To pick another one, set a speech server that works like OpenAI's and a voice it has. While it is set, every reply goes only there and speaks in that voice, unless this computer speaks the replies. The character's announcements don't change."))
-                        }
-                        KDivider()
-                        KorekoreSpeechServerRow(title: String(localized: "Your own voice for replies"), server: synthesis, hasVoice: true,
-                                                refused: String(localized: "This server refused the key. Replies stay silent until it takes one: clear it and set it again.")) { server in
-                            await saveServer("synthesis", server)
-                        }
-                    }
-                }
-            }
-            // A daemon older than the choice can only do it online.
-            if let recognition = model.status?.recognition {
+            // A daemon older than the choices doesn't report them.
+            if let status = model.status, let keys = status.voiceKeys, let recognition = status.recognition, let reply = status.replyVoice {
                 Text("Speech recognition").font(.rounded(15)).padding(.leading, 4)
-                KRows {
-                    row {
-                        KNote(String(localized: "What turns your voice commands into text. Online, that is a server of your own if you set one, then Groq with your own key, or else VibeBuddy's voice service. On this computer, it needs no key and no sign-in, and your recordings stay here: it downloads about 77 MB once, and understands Chinese and English."))
+                recognitionCard(recognition, keys)
+                Text("Spoken replies").font(.rounded(15)).padding(.leading, 4)
+                repliesCard(reply, keys)
+                // The Character's card has these otherwise.
+                if reply.way != "character" {
+                    Text("Keys for making characters").font(.rounded(15)).padding(.leading, 4)
+                    KRows {
+                        row { KNote(String(localized: "Making a character of your own can use these. Spoken replies don't use them now.")) }
+                        characterKeys(keys)
                     }
-                    KDivider()
-                    recognitionChoice(recognition)
                 }
-            }
-            // A daemon older than the choice has only the Character's voice.
-            if let reply = model.status?.replyVoice {
-                Text("Voice for spoken replies").font(.rounded(15)).padding(.leading, 4)
-                replyVoice(reply)
             }
         }
         .onChange(of: account?.signedIn) { _ in waiting = false }
@@ -121,33 +66,129 @@ struct KorekoreAccountCard: View {
         }
     }
 
-    /// Online, or this computer with how far its model is.
-    private func recognitionChoice(_ recognition: RecognitionStatus) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Button(String(localized: "Online")) { recognize(onComputer: false) }.kButton(recognition.onComputer ? .paper : .sun)
-                Button(String(localized: "On this computer")) { recognize(onComputer: true) }.kButton(recognition.onComputer ? .sun : .paper)
-                Spacer()
-                if recognition.onComputer {
-                    if recognition.model.state == "ready" {
-                        KTag(String(localized: "Ready"), color: Theme.Colors.doneText)
-                    } else if recognition.model.state == "preparing" {
-                        if let percent = recognition.model.percent {
-                            KTag(String(localized: "Downloading… \("\(percent)%")"), color: Theme.Colors.waitText)
-                        } else {
-                            KTag(String(localized: "Getting ready…"), color: Theme.Colors.waitText)
-                        }
-                    }
+    /// What hears voice commands: a service online, with what it needs, or this computer.
+    private func recognitionCard(_ recognition: RecognitionStatus, _ keys: VoiceKeysStatus) -> some View {
+        KRows {
+            placeRow(onComputer: recognition.choice == "computer", online: recognition.online, recognition.model, pick: recognize)
+            KDivider()
+            if recognition.choice == "computer" {
+                row { KNote(String(localized: "No key and no sign-in, and your recordings stay here. Downloads about 77 MB once.")) }
+                if recognition.model.state == "failed" {
+                    KDivider()
+                    failedRow(String(localized: "Speech recognition isn't ready: \(recognition.model.problem ?? "—")")) { recognize("computer") }
+                }
+            } else {
+                // Our service is left out of a build without it, unless it is what is used.
+                servicesRow((account?.available == true || recognition.choice == "service" ? [("service", "VibeBuddy")] : [])
+                    + [("server", String(localized: "Your own server"))], picked: recognition.choice, pick: recognize)
+                KDivider()
+                recognitionService(recognition.choice, keys)
+            }
+        }
+    }
+
+    @ViewBuilder private func recognitionService(_ choice: String, _ keys: VoiceKeysStatus) -> some View {
+        switch choice {
+        case "service":
+            if account?.signedIn == true {
+                row { KNote(String(localized: "Uses your voice credit.")) }
+            } else {
+                row { warning(String(localized: "Sign in above to use it.")) }
+            }
+        case "server":
+            if let server = keys.recognition {
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: false,
+                                        refused: String(localized: "This server refused the key. Voice commands fail until it takes one: clear it and set it again.")) { server in
+                    await saveServer("recognition", server)
                 }
             }
-            if recognition.onComputer, recognition.model.state == "failed" {
-                HStack(spacing: 10) {
-                    // Not a tag: its capitals make an address hard to read.
-                    Text(verbatim: String(localized: "Speech recognition isn't ready: \(recognition.model.problem ?? "—")"))
-                        .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button(String(localized: "Try again")) { recognize(onComputer: true) }.kButton()
+        // One newer than this App.
+        default: row { KNote(choice) }
+        }
+    }
+
+    /// What speaks the replies: a service online, with what it needs, or this computer.
+    private func repliesCard(_ reply: ReplyVoiceStatus, _ keys: VoiceKeysStatus) -> some View {
+        KRows {
+            placeRow(onComputer: reply.way == "computer", online: reply.online, reply.model) { setReplyVoice(way: $0) }
+            KDivider()
+            if reply.way == "computer" {
+                row { KNote(String(localized: "No key, and the text of your replies stays here. Downloads about 7 MB once.")) }
+                KDivider()
+                row {
+                    Text("Voice").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        ForEach(reply.voices, id: \.self) { voice in
+                            Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
+                        }
+                    }
+                    // Before the title, which fills the row, or the names are cut short.
+                    .layoutPriority(1)
+                }
+                if reply.model.state == "failed" {
+                    KDivider()
+                    failedRow(String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")")) { setReplyVoice(way: "computer") }
+                }
+            } else {
+                servicesRow([("character", String(localized: "The character's voice")), ("server", String(localized: "Your own server"))],
+                            picked: reply.way) { setReplyVoice(way: $0) }
+                replyService(reply.way, keys)
+            }
+        }
+    }
+
+    @ViewBuilder private func replyService(_ way: String, _ keys: VoiceKeysStatus) -> some View {
+        switch way {
+        case "character":
+            characterKeys(keys)
+            if !keys.elevenlabs.set && !keys.volc.set {
+                KDivider()
+                row { warning(String(localized: "No key yet, so replies stay text.")) }
+            }
+        case "server":
+            if let server = keys.synthesis {
+                KDivider()
+                KorekoreSpeechServerRow(title: String(localized: "A server that works like OpenAI's, online or on this computer"), server: server, hasVoice: true,
+                                        refused: String(localized: "This server refused the key. Replies stay silent until it takes one: clear it and set it again.")) { server in
+                    await saveServer("synthesis", server)
+                }
+            }
+        // One newer than this App.
+        default:
+            KDivider()
+            row { KNote(way) }
+        }
+    }
+
+    /// The keys of the Characters' voices, each after a divider.
+    @ViewBuilder private func characterKeys(_ keys: VoiceKeysStatus) -> some View {
+        KDivider()
+        KorekoreOwnKeyRow(title: "ElevenLabs", key: keys.elevenlabs,
+                          refused: String(localized: "ElevenLabs refused your own key. Replies in its voices stay silent until you set another one.")) { key in
+            await saveKey("elevenlabs", key)
+        }
+        if keys.showsVolc {
+            KDivider()
+            KorekoreOwnKeyRow(title: String(localized: "Volcano Engine"), key: keys.volc,
+                              refused: String(localized: "Volcano Engine refused your own key. Replies in its voices stay silent until you set another one.")) { key in
+                await saveKey("volc", key)
+            }
+        }
+    }
+
+    /// Online, which goes back to the service used last, or this computer, with how far its model is.
+    private func placeRow(onComputer: Bool, online: String, _ model: ReplyVoiceStatus.Model, pick: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Button(String(localized: "Online")) { pick(online) }.kButton(onComputer ? .paper : .sun)
+            Button(String(localized: "On this computer")) { pick("computer") }.kButton(onComputer ? .sun : .paper)
+            Spacer()
+            if onComputer, model.state == "ready" {
+                KTag(String(localized: "Ready"), color: Theme.Colors.doneText)
+            } else if onComputer, model.state == "preparing" {
+                if let percent = model.percent {
+                    KTag(String(localized: "Downloading… \("\(percent)%")"), color: Theme.Colors.waitText)
+                } else {
+                    KTag(String(localized: "Getting ready…"), color: Theme.Colors.waitText)
                 }
             }
         }
@@ -155,55 +196,37 @@ struct KorekoreAccountCard: View {
         .padding(.horizontal, 16)
     }
 
-    private func recognize(onComputer: Bool) {
-        Task {
-            do { try await model.client.setRecognition(onComputer: onComputer) } catch {
-                model.lastError = String(localized: "Couldn't change speech recognition: \(error.localizedDescription)")
+    /// The services online, each as the daemon and the user name it, with the picked one filled.
+    private func servicesRow(_ services: [(String, String)], picked: String, pick: @escaping (String) -> Void) -> some View {
+        HStack(spacing: 8) {
+            Text("Service").font(.rounded(14)).frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(services, id: \.0) { way, label in
+                Button(label) { pick(way) }.kButton(way == picked ? .sun : .paper)
             }
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+    }
+
+    /// What is missing before the picked way works. Not a tag: its capitals make an address hard to read.
+    private func warning(_ message: String) -> some View {
+        Text(verbatim: message)
+            .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func failedRow(_ message: String, again: @escaping () -> Void) -> some View {
+        row {
+            warning(message)
+            Button(String(localized: "Try again")) { again() }.kButton()
         }
     }
 
-    /// Whether this computer speaks the replies, in which voice, and how far its model is.
-    private func replyVoice(_ reply: ReplyVoiceStatus) -> some View {
-        let keyless = model.status?.voiceKeys.map { !$0.elevenlabs.set && !$0.volc.set && $0.synthesis?.set != true } ?? false
-        let about = String(localized: "With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change.")
-        let hint = String(localized: "You have no key for spoken replies, so they stay text. Turn this on to hear them.")
-        return KRows {
-            KRow(String(localized: "Speak replies on this computer"), detail: keyless && !reply.on ? about + "\n" + hint : about) {
-                KToggle(String(localized: "Speak replies on this computer"), isOn: Binding(
-                    get: { reply.on },
-                    set: { on in setReplyVoice(on: on) }))
-            }
-            if reply.on {
-                KDivider()
-                HStack(spacing: 8) {
-                    ForEach(reply.voices, id: \.self) { voice in
-                        Button(replyVoiceName(voice)) { setReplyVoice(voice: voice) }.kButton(voice == reply.voice ? .sun : .paper)
-                    }
-                    Spacer()
-                    if reply.model.state == "ready" {
-                        KTag(String(localized: "Ready"), color: Theme.Colors.doneText)
-                    } else if reply.model.state == "preparing" {
-                        if let percent = reply.model.percent {
-                            KTag(String(localized: "Downloading… \("\(percent)%")"), color: Theme.Colors.waitText)
-                        } else {
-                            KTag(String(localized: "Getting ready…"), color: Theme.Colors.waitText)
-                        }
-                    }
-                }
-                .padding(.vertical, 12)
-                .padding(.horizontal, 16)
-                if reply.model.state == "failed" {
-                    KDivider()
-                    row {
-                        // Not a tag: its capitals make an address hard to read.
-                        Text(verbatim: String(localized: "The voice isn't ready, so replies stay text: \(reply.model.problem ?? "—")"))
-                            .font(.rounded(13, weight: 400)).foregroundStyle(Theme.Colors.korePinkText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button(String(localized: "Try again")) { setReplyVoice(on: true) }.kButton()
-                    }
-                }
+    private func recognize(_ choice: String) {
+        Task {
+            do { try await model.client.setRecognition(choice) } catch {
+                model.lastError = String(localized: "Couldn't change speech recognition: \(error.localizedDescription)")
             }
         }
     }
@@ -219,9 +242,9 @@ struct KorekoreAccountCard: View {
     }
 
     /// The status stream then shows the change.
-    private func setReplyVoice(on: Bool? = nil, voice: String? = nil) {
+    private func setReplyVoice(way: String? = nil, voice: String? = nil) {
         Task {
-            do { try await model.client.setReplyVoice(on: on, voice: voice) } catch {
+            do { try await model.client.setReplyVoice(way: way, voice: voice) } catch {
                 model.lastError = String(localized: "Couldn't change the voice for replies: \(error.localizedDescription)")
             }
         }
@@ -421,6 +444,9 @@ struct KorekoreSpeechServerRow: View {
                 if server.set {
                     KTag(String(localized: "Set"), color: Theme.Colors.doneText)
                     Button(String(localized: "Clear")) { Task { _ = await save(nil) } }.kButton()
+                } else if !hasVoice {
+                    // Groq's recognition works like OpenAI's; only its key is left to type.
+                    Button(String(localized: "Use Groq's address")) { (url, model) = (Self.groqURL, "whisper-large-v3-turbo") }.kButton()
                 }
             }
             if server.set {
@@ -437,7 +463,7 @@ struct KorekoreSpeechServerRow: View {
                     if hasVoice {
                         KField(String(localized: "Voice ID"), text: $voice).onSubmit { submit() }
                     }
-                    KField(String(localized: "Key, if it needs one"), text: $key, secure: true).onSubmit { submit() }
+                    KField(isGroq ? String(localized: "Groq key, from console.groq.com") : String(localized: "Key, if it needs one"), text: $key, secure: true).onSubmit { submit() }
                     Button(String(localized: "Save")) { submit() }.kButton(.sun).disabled(!complete)
                 }
             }
@@ -449,8 +475,12 @@ struct KorekoreSpeechServerRow: View {
     /// Everything the server needs is typed; the daemon checks the address.
     private var complete: Bool {
         let typed = { (text: String) in !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-        return typed(url) && typed(model) && (!hasVoice || typed(voice))
+        return typed(url) && typed(model) && (!hasVoice || typed(voice)) && (!isGroq || typed(key))
     }
+
+    private static let groqURL = "https://api.groq.com/openai/v1"
+    /// Groq always needs a key, and a new user has to know where to get one.
+    private var isGroq: Bool { url.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(Self.groqURL) }
 
     private func submit() {
         guard complete else { return }
