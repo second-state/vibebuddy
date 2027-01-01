@@ -463,7 +463,7 @@ fn configure(base_url: Option<String>, session: Option<Arc<Account>>) -> Option<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
     use std::net::TcpListener;
 
@@ -521,7 +521,7 @@ mod tests {
     }
 
     /// Serves one canned HTTP answer on a local port; returns the base URL and the request it got.
-    fn serve(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
+    pub(crate) fn serve(answer: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
@@ -538,7 +538,7 @@ mod tests {
         (base, handle)
     }
 
-    fn chunked(pieces: &[&[u8]], finished: bool) -> Vec<u8> {
+    pub(crate) fn chunked(pieces: &[&[u8]], finished: bool) -> Vec<u8> {
         let mut out = b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
         for piece in pieces {
             out.extend_from_slice(format!("{:x}\r\n", piece.len()).as_bytes());

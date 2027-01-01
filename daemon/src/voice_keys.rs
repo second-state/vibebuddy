@@ -2,7 +2,7 @@
 //! Groq key for speech recognition ([`crate::speech`]), in `voice-keys.json` in the config directory,
 //! `{"elevenlabs"?, "volc"?, "groq"?}`, mode 0600. A file of its own, because `PUT /v1/config` replaces the
 //! whole config and an older App would wipe a key it doesn't know. The same file keeps the speech servers the user set
-//! for themselves (ADR-0029), `"recognition"` and `"synthesis"`, each an [`Endpoint`]. A reply whose voice is from a provider with an own key goes straight to that provider ([`crate::synthesis`]).
+//! for themselves (ADR-0029), `"recognition"` and `"synthesis"`, each an [`Endpoint`], and the key, region and voice for Qwen ([`crate::qwen`]), `"qwen"`. A reply whose voice is from a provider with an own key goes straight to that provider ([`crate::synthesis`]).
 //! Only which keys are set, whether a provider refused one, and a server's address, model and voice leave the daemon;
 //! a key is never sent back or logged.
 
@@ -131,6 +131,8 @@ struct Saved {
     recognition: Option<Endpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     synthesis: Option<Endpoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    qwen: Option<crate::qwen::Settings>,
 }
 
 impl Saved {
@@ -158,6 +160,7 @@ pub struct VoiceKeysStatus {
     pub groq: KeyStatus,
     pub recognition: EndpointStatus,
     pub synthesis: EndpointStatus,
+    pub qwen: crate::qwen::Status,
 }
 
 /// A speech server of the user's own, without its key.
@@ -189,6 +192,7 @@ pub struct VoiceKeys {
     refused: Mutex<[bool; 3]>,
     /// By [`Service`].
     endpoints_refused: Mutex<[bool; 2]>,
+    qwen_refused: Mutex<bool>,
     changed: watch::Sender<()>,
 }
 
@@ -196,7 +200,7 @@ impl VoiceKeys {
     pub fn new(config_dir: Option<&Path>) -> Self {
         let file = config_dir.map(|dir| dir.join(FILE));
         let saved = file.as_deref().map(load).unwrap_or_default();
-        Self { file, saved: Mutex::new(saved), refused: Mutex::default(), endpoints_refused: Mutex::default(), changed: watch::channel(()).0 }
+        Self { file, saved: Mutex::new(saved), refused: Mutex::default(), endpoints_refused: Mutex::default(), qwen_refused: Mutex::default(), changed: watch::channel(()).0 }
     }
 
     /// Changes each time a key is set or cleared, or a provider refuses or takes one.
@@ -216,7 +220,9 @@ impl VoiceKeys {
             }
             None => EndpointStatus::default(),
         };
-        VoiceKeysStatus { elevenlabs, volc, groq, recognition: at(Service::Recognition), synthesis: at(Service::Synthesis) }
+        let (recognition, synthesis) = (at(Service::Recognition), at(Service::Synthesis));
+        let qwen = crate::qwen::Status::of(saved.qwen.unwrap_or_default(), *self.qwen_refused.lock().unwrap());
+        VoiceKeysStatus { elevenlabs, volc, groq, recognition, synthesis, qwen }
     }
 
     /// The user's own server for `service`, when they set one.
@@ -262,6 +268,33 @@ impl VoiceKeys {
         drop(refused);
         self.changed.send_replace(());
         Ok(())
+    }
+
+    pub fn qwen_key(&self) -> Option<String> {
+        self.saved.lock().unwrap().qwen.as_ref()?.key.clone()
+    }
+
+    /// Changes what is given of Qwen's settings, already checked ([`crate::qwen::Change::check`]), and saves them.
+    pub fn set_qwen(&self, change: crate::qwen::Change) -> std::io::Result<()> {
+        let Some(file) = &self.file else {
+            return Err(std::io::Error::other("no config directory"));
+        };
+        let mut saved = self.saved.lock().unwrap();
+        let mut next = saved.clone();
+        let tries_again = change.tries_again();
+        change.apply(next.qwen.get_or_insert_default());
+        crate::resident_claude::write_private(file, &serde_json::to_string(&next).expect("serializes"))?;
+        *saved = next;
+        if tries_again {
+            *self.qwen_refused.lock().unwrap() = false;
+        }
+        self.changed.send_replace(());
+        Ok(())
+    }
+
+    /// What Alibaba made of the Qwen key on its last call.
+    pub fn qwen_refused(&self, refused: bool) {
+        self.mark(&mut self.qwen_refused.lock().unwrap(), refused);
     }
 
     /// What the provider made of the key on its last call.
