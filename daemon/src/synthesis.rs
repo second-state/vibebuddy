@@ -183,7 +183,9 @@ impl OwnServer {
         }
         if status != 200 {
             let answer = response.body_mut().with_config().limit(1024).read_to_string().unwrap_or_default();
-            return Err(format!("{OWN_SERVER} answered {status}: {}", answer.trim().chars().take(200).collect::<String>()));
+            let parsed = serde_json::from_str(&answer).unwrap_or(serde_json::Value::Null);
+            let message = crate::speech::error_text(&parsed).unwrap_or(answer.trim());
+            return Err(format!("{OWN_SERVER} answered {status}: {}", message.chars().take(200).collect::<String>()));
         }
         crate::reply_audio::forward(response.into_body().into_reader(), OWN_SERVER, on_audio)
     }
@@ -671,6 +673,13 @@ mod tests {
         assert_eq!(speak_with(&synthesis, "elevenlabs:voice1"), (Err("your speech server refused the key (401); the reply stays text".to_owned()), Vec::new()));
         assert!(!server.join().unwrap().to_ascii_lowercase().contains("authorization"));
         assert!(keys.status().synthesis.refused && !keys.status().elevenlabs.refused);
+
+        // What the server says went wrong is told without the JSON around it.
+        let answer = r#"{"detail":"Model 'some-model' is not installed."}"#;
+        let (own, server) = serve(format!("HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len()).into_bytes());
+        set(&own, None);
+        assert_eq!(speak_with(&synthesis, "elevenlabs:voice1").0.unwrap_err(), "your speech server answered 404: Model 'some-model' is not installed.");
+        server.join().unwrap();
 
         // Cleared, there is nothing to speak with.
         keys.change(&[], &[(Service::Synthesis, None)]).unwrap();

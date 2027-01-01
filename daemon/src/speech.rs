@@ -184,7 +184,7 @@ impl OpenAi<'_> {
             let language = parsed.get("language").and_then(Value::as_str).map(str::to_owned);
             return Ok(Transcript { text: text.trim().to_owned(), language });
         }
-        let message = parsed.pointer("/error/message").and_then(Value::as_str).unwrap_or("no text in the answer");
+        let message = error_text(&parsed).unwrap_or("no text in the answer");
         Err(format!("{name} answered {status}: {}", message.chars().take(200).collect::<String>()))
     }
 
@@ -194,6 +194,12 @@ impl OpenAi<'_> {
         let boundary = format!("vibebuddy-{}", nonce.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
         send_to(self.request(wav, &boundary), self.name)
     }
+}
+
+/// What an OpenAI-compatible server says went wrong: OpenAI's `error.message`, or the `detail` of the many servers
+/// written with FastAPI, a text or a list of what is wrong with each field.
+pub(crate) fn error_text(answer: &Value) -> Option<&str> {
+    ["/error/message", "/detail", "/detail/0/msg"].iter().find_map(|at| answer.pointer(at)?.as_str())
 }
 
 /// The ways to recognize speech online.
@@ -486,6 +492,10 @@ mod tests {
     fn errors_say_what_the_server_said() {
         let server = OpenAi { name: OWN_SERVER, url: String::new(), model: "whisper-1", key: None };
         assert_eq!(server.parse(400, r#"{"error":{"message":"bad file"}}"#).unwrap_err(), "your speech recognition server answered 400: bad file");
+        assert_eq!(server.parse(404, r#"{"detail":"Model 'tiny' is not installed."}"#).unwrap_err(), "your speech recognition server answered 404: Model 'tiny' is not installed.");
+        let field = r#"{"detail":[{"loc":["body","model"],"msg":"Field required","type":"missing"}]}"#;
+        assert_eq!(server.parse(422, field).unwrap_err(), "your speech recognition server answered 422: Field required");
+        assert_eq!(server.parse(500, r#"{"detail":null}"#).unwrap_err(), "your speech recognition server answered 500: no text in the answer");
         assert!(server.parse(502, "<html>").is_err());
         assert_eq!(VoiceService::parse(502, "recognition failed\n").unwrap_err(), "the voice service answered 502: recognition failed");
     }
