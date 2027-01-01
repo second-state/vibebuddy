@@ -353,6 +353,27 @@ pub async fn set_recognition(on_computer: bool) -> Result<(), String> {
     Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
 }
 
+/// Has this computer speak the replies, whose model's download this starts, or the Character's voice again.
+pub async fn set_reply_voice_on(on: bool) -> Result<(), String> {
+    put_reply_voice(serde_json::json!({"on": on})).await
+}
+
+/// Picks which of this computer's voices speaks the replies.
+pub async fn set_reply_voice(voice: String) -> Result<(), String> {
+    put_reply_voice(serde_json::json!({"voice": voice})).await
+}
+
+async fn put_reply_voice(change: serde_json::Value) -> Result<(), String> {
+    let request = reqwest::Client::new().put(format!("{BASE}/v1/reply-voice")).json(&change);
+    let response = request.timeout(Duration::from_secs(10)).send().await.map_err(|error| error.to_string())?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body: serde_json::Value = response.json().await.unwrap_or_default();
+    Err(body["message"].as_str().map(str::to_owned).unwrap_or_else(|| format!("the daemon answered {status}")))
+}
+
 /// The voices a made Character can speak with.
 pub async fn character_voices() -> Result<Vec<crate::making::Voice>, String> {
     get_json("/v1/voices").await

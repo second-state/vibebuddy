@@ -75,6 +75,7 @@ const SAMPLE: &str = r#"{"daemon":{"build":"0.5.0 cc16829","revision":"firmware-
    "plan":{"name":"paid","period_end":"2026-11-24T00:00:00Z"},"voice_credit_micro_usd":933100},
  "voice_keys":{"elevenlabs":{"set":true,"refused":false},"volc":{"set":false,"refused":false},"groq":{"set":true,"refused":false}},
  "recognition":{"choice":"computer","model":{"state":"preparing","percent":42}},
+ "reply_voice":{"on":true,"voice":"suqing","voices":["suqing","linxi","luchuan"],"model":{"state":"preparing","percent":42}},
  "making":{"id":"made-1","name":"Night owl","state":"done","done":12,"total":12},
  "vibeplays":[{"key":"vg1","name":"Desk VibePlay","paired":true,"connected":true,"address":"192.168.1.42:7342"},
                {"key":"vg2","name":"Living-room VibePlay","paired":false,"connected":false,"address":"192.168.1.57:7342"}],
@@ -146,10 +147,18 @@ fn draw_the_korekore_pages() {
     save("page-device-tall", (954.0, 1500.0), element);
     app.vibeplay_pairing = None;
     app.vibeplay_code.clear();
-    // The whole General page, down to speech recognition.
+    // The whole General page, down to the voice for replies: on, failed, and off without a key.
     app.tab = Section::General.tab();
-    let element: Element<'_, Message> = app.view(iced::window::Id::unique());
-    save("page-general-tall", (954.0, 1500.0), element);
+    for (name, on, state) in [("page-general-tall", true, "preparing"), ("page-general-voice-failed", true, "failed"), ("page-general-voice-off", false, "off")] {
+        let status = app.status.as_mut().expect("the sample");
+        let reply = status.reply_voice.as_mut().expect("the sample");
+        reply.on = on;
+        reply.model.state = state.to_owned();
+        reply.model.problem = Some("downloading mili-yomi-zh-q4_1.gguf: timed out".to_owned());
+        status.voice_keys.as_mut().expect("the sample").elevenlabs.set = on;
+        let element: Element<'_, Message> = app.view(iced::window::Id::unique());
+        save(name, (954.0, 1500.0), element);
+    }
     // The whole Character page, down to the grid's last row.
     app.tab = Section::Character.tab();
     let element: Element<'_, Message> = app.view(iced::window::Id::unique());

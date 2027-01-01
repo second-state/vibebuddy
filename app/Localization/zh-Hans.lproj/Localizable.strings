@@ -500,6 +500,17 @@
 "Couldn't change speech recognition: %@" = "切换语音识别失败：%@";
 "Ready" = "已就绪";
 
+/* The voice for spoken replies: the character's, or one on this computer */
+"Voice for spoken replies" = "口头回复的声音";
+"Speak replies on this computer" = "用本机声音念回复";
+"With this on, replies no longer use the character's voice: this computer speaks them, in the voice you pick here. It needs no key, and the text of your replies stays here. It downloads about 7 MB once. The character's announcements don't change." = "打开后，回复不再用角色的声音，改由这台电脑用你在这里选的声音念。不用密钥，回复的文字只留在这台电脑上。第一次打开要下载约 7 MB。角色的播报不受影响。";
+"You have no key for spoken replies, so they stay text. Turn this on to hear them." = "你还没有填语音回复的密钥，所以回复只显示文字。打开这一项就能听到。";
+"Suqing (female)" = "苏晴（女声）";
+"Linxi (female)" = "林溪（女声）";
+"Luchuan (male)" = "陆川（男声）";
+"The voice isn't ready, so replies stay text: %@" = "本机声音还没准备好，回复暂时只显示文字：%@";
+"Couldn't change the voice for replies: %@" = "更改回复的声音失败：%@";
+
 /* Making a Character (ADR-0023) */
 "Name" = "名字";
 "Voice" = "声音";

@@ -284,6 +284,11 @@ enum Message {
     /// What hears voice commands: this computer, or online.
     RecognizeOnComputer(bool),
     RecognitionPicked(Result<(), String>),
+    /// This computer speaks the replies, or the Character's voice does.
+    SpeakOnComputer(bool),
+    /// Which of this computer's voices.
+    PickReplyVoice(String),
+    ReplyVoiceSaved(Result<(), String>),
     Done(Result<(), String>),
     Quit,
     /// A section picked in the korekore UI's sidebar (ADR-0021).
@@ -1533,6 +1538,13 @@ impl App {
             Message::RecognitionPicked(result) => {
                 if let Err(error) = result {
                     self.notice = Some(Err(tr("Couldn't change speech recognition: %@", &[&error])));
+                }
+            }
+            Message::SpeakOnComputer(on) => return Task::perform(client::set_reply_voice_on(on), Message::ReplyVoiceSaved),
+            Message::PickReplyVoice(voice) => return Task::perform(client::set_reply_voice(voice), Message::ReplyVoiceSaved),
+            Message::ReplyVoiceSaved(result) => {
+                if let Err(error) = result {
+                    self.notice = Some(Err(tr("Couldn't change the voice for replies: %@", &[&error])));
                 }
             }
             Message::Done(result) => {

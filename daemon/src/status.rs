@@ -467,6 +467,8 @@ pub struct Status {
     pub voice_keys: crate::voice_keys::VoiceKeysStatus,
     /// What hears voice commands, and how far its models are when that is this computer.
     pub recognition: crate::recognition::RecognitionStatus,
+    /// Whether this computer speaks the replies instead of the Character's voice, in which voice, and how far its model is.
+    pub reply_voice: crate::reply_voice::ReplyVoiceStatus,
     /// The Character being made, or the last one made, since the daemon started (ADR-0023).
     pub making: Option<crate::making::MakingStatus>,
     /// Every VibePlay paired with this computer or found on the network (ADR-0025).

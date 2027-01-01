@@ -19,15 +19,17 @@ public struct Status: Codable, Equatable {
     public var voiceKeys: VoiceKeysStatus?
     /// What hears voice commands; absent from older daemons, which can only do it online.
     public var recognition: RecognitionStatus?
+    /// Whether this computer speaks the replies; absent from older daemons, which can't.
+    public var replyVoice: ReplyVoiceStatus?
     /// The Character being made, or the last one made since the daemon started (ADR-0023); absent when there is none,
     /// and from older daemons.
     public var making: MakingStatus?
     /// Every VibePlay paired with this computer or found on the network (ADR-0025); absent from older daemons.
     public var vibeplays: [VibePlay]?
 
-    enum CodingKeys: String, CodingKey { case daemon, device, today, hooks, operation, config, updates, account, voiceKeys = "voice_keys", recognition, making, activities, vibeplays }
+    enum CodingKeys: String, CodingKey { case daemon, device, today, hooks, operation, config, updates, account, voiceKeys = "voice_keys", recognition, replyVoice = "reply_voice", making, activities, vibeplays }
 
-    public init(daemon: DaemonInfo, device: DeviceState, today: TodaySummary, hooks: HooksSeen, operation: DeviceOperation?, config: DaemonConfig, updates: UpdateStatus? = nil, account: AccountStatus? = nil, voiceKeys: VoiceKeysStatus? = nil, recognition: RecognitionStatus? = nil, making: MakingStatus? = nil, activities: [ActivitySummary]? = nil, vibeplays: [VibePlay]? = nil) {
+    public init(daemon: DaemonInfo, device: DeviceState, today: TodaySummary, hooks: HooksSeen, operation: DeviceOperation?, config: DaemonConfig, updates: UpdateStatus? = nil, account: AccountStatus? = nil, voiceKeys: VoiceKeysStatus? = nil, recognition: RecognitionStatus? = nil, replyVoice: ReplyVoiceStatus? = nil, making: MakingStatus? = nil, activities: [ActivitySummary]? = nil, vibeplays: [VibePlay]? = nil) {
         self.daemon = daemon
         self.device = device
         self.today = today
@@ -39,6 +41,7 @@ public struct Status: Codable, Equatable {
         self.account = account
         self.voiceKeys = voiceKeys
         self.recognition = recognition
+        self.replyVoice = replyVoice
         self.making = making
         self.vibeplays = vibeplays
     }
@@ -84,6 +87,16 @@ public struct ActivitySummary: Codable, Equatable, Sendable {
 
 /// What hears voice commands: online, or a model on this computer (daemon/src/recognition.rs).
 public struct RecognitionStatus: Codable, Equatable {
+    /// `online` or `computer`.
+    public var choice: String
+    public var model: ReplyVoiceStatus.Model
+    public init(choice: String, model: ReplyVoiceStatus.Model) { self.choice = choice; self.model = model }
+
+    public var onComputer: Bool { choice == "computer" }
+}
+
+/// What speaks the replies: a voice on this computer when `on`, else the Character's (daemon/src/reply_voice.rs).
+public struct ReplyVoiceStatus: Codable, Equatable {
     public struct Model: Codable, Equatable {
         /// `off`, `preparing`, `ready` or `failed`.
         public var state: String
@@ -93,12 +106,12 @@ public struct RecognitionStatus: Codable, Equatable {
         public var problem: String?
         public init(state: String, percent: Int? = nil, problem: String? = nil) { self.state = state; self.percent = percent; self.problem = problem }
     }
-    /// `online` or `computer`.
-    public var choice: String
+    public var on: Bool
+    /// The one picked of `voices`, also while it is off.
+    public var voice: String
+    public var voices: [String]
     public var model: Model
-    public init(choice: String, model: Model) { self.choice = choice; self.model = model }
-
-    public var onComputer: Bool { choice == "computer" }
+    public init(on: Bool, voice: String, voices: [String], model: Model) { self.on = on; self.voice = voice; self.voices = voices; self.model = model }
 }
 
 /// The daemon says only whether each key is set, and whether its provider refused it; a key never comes back.

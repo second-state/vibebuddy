@@ -31,6 +31,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 nanomp3-core = { path = "firmware-rs/vendor/nanomp3-core" }
 iced_tiny_skia = { path = "desktop/vendor/iced_tiny_skia" }
 
-# Speech recognition on the CPU is far too slow without optimization, also in a debug daemon.
-[profile.dev.package.tinyasr]
-opt-level = 3
+# Speech on the CPU is far too slow without optimization, also in a debug daemon.
+[profile.dev.package]
+tinyasr.opt-level = 3
+chibi-core.opt-level = 3
+chibi-tts.opt-level = 3
+zh_frontend.opt-level = 3
