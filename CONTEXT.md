@@ -78,6 +78,10 @@ _Avoid_: token, BYOK (fine in code, not in the UI), API key on its own (the Anth
 A server the user sets for speech recognition, for spoken replies, or for both: an address, a model, a voice for replies, and a key if it needs one. It works like OpenAI's API, and may be a vendor's or run on the user's own computer. While it is set, nothing else does that job. For replies, its voice takes the place of the Character's (ADR-0029).
 _Avoid_: endpoint, custom provider (fine in code, not in the UI)
 
+**Qwen (千问)**:
+Alibaba's voices, which the user can pick for spoken replies with their own key from Alibaba Cloud Model Studio (阿里云百炼). It is neither a Character's voice nor an own speech server, and it only speaks (ADR-0032).
+_Avoid_: DashScope, Tongyi (通义) in the UI
+
 **Token Station key (Token Station 密钥)**:
 The key one account uses with Token Station, the AI gateway our voice service goes through. Each account has one. We make it, and only our voice service keeps it; it never goes to a computer. It is an internal term: the UI never names it.
 _Avoid_: own key (that is the user's), voice token, API key on its own
@@ -159,7 +163,7 @@ The Agent the resident session runs on: the user's own Codex, or the user's own 
 _Avoid_: model (that is what the brain runs on), backend, engine, provider
 
 **Spoken reply (口头回复)**:
-The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked, in the voice of a speech server the user set (ADR-0029), or in a voice on this computer (ADR-0030) when the user turned that on. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
+The short sentence the resident session writes for the user to hear in answer to a voice command, synthesized when it is spoken, in the announcement voice of the Character the user picked, in the voice of a speech server the user set (ADR-0029), in a voice of Qwen's (ADR-0032), or in a voice on this computer (ADR-0030) when the user turned that on. Unlike a line, it is written at the moment it is spoken and may talk about what the Agents are doing.
 _Avoid_: line (lines are written in advance), announcement, TTS, response
 
 **Chat (聊天)**:

@@ -1,5 +1,5 @@
 //! Which voice speaks the replies ([`Way`]): the Character's ([`crate::synthesis::Synthesis`]), one on a speech server
-//! of the user's own ([`crate::synthesis::OwnServer`]), or one made on this computer ([`crate::local_voice`]). The user
+//! of the user's own ([`crate::synthesis::OwnServer`]), one of Qwen's ([`crate::qwen`]), or one made on this computer ([`crate::local_voice`]). The user
 //! picks in the App; until they do, it is their own server if they set one, else the Character's. What they pick is the
 //! only one used: a reply meant to stay on the computer never goes online because the model isn't ready, it stays text.
 //!
@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use tracing::warn;
 
 use crate::local_voice::{self, LocalVoice, ModelStatus};
+use crate::qwen::Qwen;
 use crate::synthesis::Synthesizer;
 use crate::voice_keys::VoiceKeys;
 
@@ -26,6 +27,8 @@ pub enum Way {
     Character,
     /// The user's own speech server.
     Server,
+    /// A voice of Qwen's, with the user's own key.
+    Qwen,
     /// This computer.
     Computer,
 }
@@ -66,6 +69,7 @@ pub struct ReplyVoice {
     character: Arc<dyn Synthesizer>,
     /// The user's own server.
     server: Arc<dyn Synthesizer>,
+    qwen: Qwen,
     local: Option<Arc<LocalVoice>>,
     changed: watch::Sender<()>,
 }
@@ -78,7 +82,8 @@ impl ReplyVoice {
         if let (Some(Way::Computer), Some(local)) = (saved.way, &local) {
             local.start();
         }
-        Self { file, saved: Mutex::new(saved), keys, character, server, local, changed: watch::channel(()).0 }
+        let qwen = Qwen::new(keys.clone());
+        Self { file, saved: Mutex::new(saved), keys, character, server, qwen, local, changed: watch::channel(()).0 }
     }
 
     pub fn status(&self) -> ReplyVoiceStatus {
@@ -126,6 +131,7 @@ impl ReplyVoice {
         match self.way() {
             Way::Character => Some(&*self.character),
             Way::Server => Some(&*self.server),
+            Way::Qwen => Some(&self.qwen),
             Way::Computer => None,
         }
     }
@@ -213,6 +219,14 @@ mod tests {
         assert_eq!((replies.status().way, spoken(&replies).unwrap()), (Way::Server, b"server".to_vec()));
         replies.choose(Some(Way::Character), None).unwrap();
         assert_eq!((replies.status().way, spoken(&replies).unwrap()), (Way::Character, b"volc:mei".to_vec()));
+
+        // Qwen with no key: the reply stays text, though the Character could speak it.
+        replies.choose(Some(Way::Qwen), None).unwrap();
+        assert!(!replies.speaks("volc:mei") && spoken(&replies).is_err());
+        assert_eq!((new().status().way, replies.spoken_in("volc:mei")), (Way::Qwen, format!("qwen:{}", crate::qwen::VOICES[0])));
+        keys.set_qwen(serde_json::from_value(serde_json::json!({"key": "sk"})).ok().unwrap()).unwrap();
+        assert!(replies.speaks("volc:other"), "for any Character");
+        replies.choose(Some(Way::Character), None).unwrap();
 
         // Picking a voice alone changes nothing else; with this computer picked, a reply stays text until the model is ready.
         replies.choose(None, Some("luchuan".to_owned())).unwrap();
